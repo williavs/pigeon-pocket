@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pigeon pocket: put it back</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+body { margin: 0; background: #f3e9d8; color: #0c0f1a; font: 700 18px/1.5 ui-monospace, "Courier New", monospace; }
+main { max-width: 34rem; margin: 0 auto; padding: 3rem 1.25rem; }
+h1 { display: inline-block; margin: 0 0 1.5rem -.3rem; padding: .1rem 1rem .3rem; background: #0c0f1a; color: #f3e9d8; font: 900 clamp(2.4rem, 11vw, 4rem)/1.1 "Arial Narrow", Impact, sans-serif; transform: rotate(-2deg); }
+img { width: 100%; image-rendering: pixelated; }
+ol { padding-left: 1.4rem; } a { color: inherit; }
+button { font: inherit; font-size: 1.3rem; padding: .6rem 1.4rem; border: 0; background: #f0583a; color: #0c0f1a; cursor: pointer; } button:focus-visible { outline: 4px solid #0c0f1a; }
+</style>
+</head>
+<body><main>
+<h1>put it back</h1>
+<p>this loads the original onto the handheld, whatever happened to it.</p>
+<ol><li>use chrome or edge on a computer</li><li>plug it in with a usb-c cable that does data</li><li>press the button, pick "USB JTAG/serial"</li></ol>
+<esp-web-install-button manifest="manifest.json"><button slot="activate">put the original on it</button><p slot="unsupported">this browser can't do it. chrome or edge on a computer can.</p><p slot="not-allowed">the page has to be opened over https.</p></esp-web-install-button>
+<p>it asks about erasing. say no to keep your beats, chords and drawings.</p>
+<p>not showing up? hold BOOT on the little chip board, tap RST, let go of BOOT, try again.</p>
+<p><img src="screens.png" alt="screens from the handheld"></p>
+<p><a href="https://github.com/williavs/pigeon-pocket">the code</a></p>
+</main></body></html>

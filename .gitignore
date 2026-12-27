@@ -1,0 +1,6 @@
+.pio/
+sync.sh
+__pycache__/
+sim/sim
+sim/sim-san
+.DS_Store
