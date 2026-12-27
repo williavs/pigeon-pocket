@@ -482,7 +482,6 @@ static void load() {
   loaded = true;
   applyPreset(0);
   dirty = false;
-#ifndef SIM_BUILD
   scoresInit();
   size_t blen = scores_detail::prefs.getBytesLength("beats2");
   if (blen == sizeof(Blob)) {
@@ -496,7 +495,6 @@ static void load() {
     bool mig = false;
     if (decodeBlob(&q1, sizeof(BlobV1), s, mig)) dirty = mig;
   }
-#endif
 }
 
 static void save() {
@@ -504,9 +502,8 @@ static void save() {
   s.magic = BLOB_MAGIC;
   s.ver = BLOB_VER;
   s.crc = scores_detail::fnv1a(&s, offsetof(Blob, crc));
-#ifndef SIM_BUILD
+  scoresInit();
   scores_detail::prefs.putBytes("beats2", &s, sizeof(Blob));
-#endif
   dirty = false;
 }
 

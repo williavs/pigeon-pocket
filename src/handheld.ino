@@ -10,10 +10,21 @@
 #include "zine.h"
 #include "games.h"
 
+static constexpr float SLEEP_IDLE_S = 300.0f;         // auto-sleep after 5 min idle on battery; 60 min if metronome/beats/loop left playing
+static constexpr float SLEEP_PLAY_S = 3600.0f;        // hard sleep cap when metronome, beats or sampler loop is left running with no button
+
 static ScreenId screen = SCR_BOOT;
 static float uiTime = 0, screenTime = 0, idleTime = 0, slide = 0, wipe = 9;
 static int selGame = 0, volStep = 5, brightStep = 8, row = 0, abHold = 0, lastScore = 0, newRank = -1, initSlot = 0, holdT = 0;
-static bool qualifies = false, isDimmed = false, botOverride = false, wantLeave = false;
+static bool qualifies = false, isDimmed = false, botOverride = false, wantLeave = false, wakeGuard = false, sleepFlushTried = false;
+static constexpr uint32_t RTC_SLEEP_MAGIC = 0x534C5031u;
+#ifndef SIM_BUILD
+RTC_DATA_ATTR static uint32_t rtcSleepMagic = 0;
+RTC_DATA_ATTR static int rtcSelGame = 0;
+#else
+static uint32_t rtcSleepMagic = 0;
+static int rtcSelGame = 0;
+#endif
 static char initials[4] = "MAT";
 static ScoreTable curTable = {};
 static uint32_t runSeed = 0xC0512026u;
@@ -65,21 +76,66 @@ static void enterScores() { loadTable(); screen = SCR_SCORES; screenTime = 0; }
 static void go(void (*f)()) { if (!pending) pending = f; }
 void leave() { wantLeave = true; }
 
-static void consoleInit() {
+static bool shouldSleep(const SleepState &s) {
+  if (s.usb || s.held || s.bot || s.recording || s.writing) return false;
+  bool playing = s.metronome || s.beats || s.looping;
+  return s.idleS >= (playing ? SLEEP_PLAY_S : SLEEP_IDLE_S);
+}
+static SleepState curSleepState(bool btnHeld) {
+  const Game *g = GAMES[selGame];
+  return {
+    idleTime, hwUsbHost(), btnHeld, botOverride,
+    screen == SCR_PLAY && g == &APP_CLICK && click::on,
+    screen == SCR_PLAY && g == &APP_BEATS && beats::on,
+    sampler::isRecording(),
+    screen == SCR_PLAY && g == &APP_SAMPLER && sampler::isPlaying(),
+    sampler::isWriting()
+  };
+}
+static bool prepareSleep() {
+  // Save everything A+B-out saves today using each app's own save path (no new storage).
+  // A game in progress (SCR_PLAY/SCR_PAUSE with !g->app) is lost on sleep; this is accepted.
+  beats::on = false; beats::sheetOpen = false; beats::save();
+  if (lib::loaded) lib::save();
+  if (click::loaded) { click::save(); click::on = false; }
+  zine::save();
+  if (screen == SCR_OVER && qualifies && newRank < 0) {
+    newRank = scoresInsert(GAMES[selGame]->name, initials, lastScore, GAMES[selGame]->uncle);
+    qualifies = false;
+  }
+  settingsSave(volStep, brightStep);
+  if (!sampler::flushForSleep()) return false;   // unsaved sampler data failed to write: do not sleep
+  rtcSelGame = selGame; rtcSleepMagic = RTC_SLEEP_MAGIC;
+  return true;
+}
+static bool enterSleep() {
+  if (!prepareSleep()) return false;
+  hwSleep();
+  return true;
+}
+
+static void consoleInit(bool fromSleep = false) {
   scoresInit(); settingsLoad(volStep, brightStep); hintsLeft = hintsLoad(); synthInit(); synthSetMasterVol(volStep); hwSetBacklight(brightStep, false);
   if (!old) old = (uint16_t *)hwBigAlloc(W * H * 2); if (old) memset(old, 0, W * H * 2);
-  uiTime = idleTime = 0; isDimmed = botOverride = false; pending = nullptr; loadTable(); enterBoot(); wipe = -.25f;
+  if (fromSleep && rtcSleepMagic == RTC_SLEEP_MAGIC && rtcSelGame >= 0 && rtcSelGame < NUM_GAMES) selGame = rtcSelGame;
+  rtcSleepMagic = 0;
+  uiTime = idleTime = 0; isDimmed = botOverride = sleepFlushTried = false; wakeGuard = fromSleep; pending = nullptr; loadTable();
+  if (fromSleep) enterMenu(); else enterBoot();
+  wipe = -.25f;
 }
 
 static bool resting();
 static void consoleStep(const Input &in);
-static void consoleTick(const Input &in) { consoleStep(in); lightsTick(); for (bool h : in.hit) if (h) { lightTap(.85f); break; } }
+static void consoleTick(const Input &in) { consoleStep(in); lightsTick(); if (!wakeGuard) for (bool h : in.hit) if (h) { lightTap(.85f); break; } }
 static void consoleStep(const Input &in) {
   uiTime += DT; screenTime += DT; if (hintT < 9) hintT += DT; if (wipe < 9) wipe += DT / .42f;
   bool any = false, held = false; for (int i = 0; i < K_COUNT; i++) { any |= in.hit[i]; held |= in.held[i]; }
-  if (any && resting()) { idleTime = 0; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); } return; }
-  if (any || held) { idleTime = 0; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); return; } }
+  if (wakeGuard) { if (any || held) idleTime = 0; if (!held && screenTime >= .25f) wakeGuard = false; return; }
+  if (any && resting()) { idleTime = 0; sleepFlushTried = false; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); } return; }
+  if (any || held) { idleTime = 0; sleepFlushTried = false; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); return; } }
   else if ((idleTime += DT) >= 180 && !isDimmed && !(screen == SCR_PLAY && botOverride)) { isDimmed = true; hwSetBacklight(brightStep, true); }
+  if (idleTime >= SLEEP_IDLE_S && sampler::anyDirty() && !sampler::isRecording() && !sleepFlushTried) { if (!synthBusy()) { sleepFlushTried = true; sampler::flushSave(); } else if (idleTime >= SLEEP_PLAY_S) { sleepFlushTried = true; sampler::flushForSleep(); } }
+  if (shouldSleep(curSleepState(any || held))) { enterSleep(); return; }
   slide *= .74f; if (fabsf(slide) < .6f) slide = 0;
   if (pending) return;
 
@@ -190,10 +246,13 @@ static void handleSerialLine(char *line) {
   if (!strcmp(line, "shot")) {
     shotReq = true;
   } else if (!strcmp(line, "stat")) {
-    Serial.printf("STAT rendermax_us=%d sound=%d vol=%d fps=%lu worst_draw_ms=%.2f heap=%lu psram=%d screen=%d motor=%s buzzes=%lu underruns=%lu circuit=L:%s,R:%s drive=%d synth=%.0f%% dma=%d up=%lus reset=%d\n",
+    Serial.printf("STAT rendermax_us=%d sound=%d vol=%d fps=%lu worst_draw_ms=%.2f heap=%lu psram=%d screen=%d motor=%s buzzes=%lu underruns=%lu circuit=L:%s,R:%s drive=%d synth=%.0f%% dma=%d up=%lus reset=%d idle=%d usb=%d wake=%s\n",
       hwRenderMax(), hwSoundOn(), volStep, (unsigned long)fpsVal, (double)worstDrawUs / 1000.0, (unsigned long)ESP.getFreeHeap(), hwPsram(), (int)screen, hwMotorBad() ? "none" : "on", (unsigned long)syn::buzzCount,
-      (unsigned long)hwAudioUnderruns(), hwCircuitL(), hwCircuitR(), hwPdmDrive(), hwAudioLoad(), hwDmaOk(), millis() / 1000, (int)esp_reset_reason());
+      (unsigned long)hwAudioUnderruns(), hwCircuitL(), hwCircuitR(), hwPdmDrive(), hwAudioLoad(), hwDmaOk(), millis() / 1000, (int)esp_reset_reason(), (int)idleTime, hwUsbHost() ? 1 : 0, hwWakeReason());
     worstDrawUs = 0;
+  } else if (!strcmp(line, "sleep")) {
+    if (!prepareSleep()) { Serial.print("ERR sleep\n"); }
+    else { Serial.print("OK sleep\n"); Serial.flush(); delay(20); hwSleep(); }
   } else if (!strncmp(line, "press ", 6)) {
     char kname[16] = {};
     int ms = 120;
@@ -252,11 +311,14 @@ static void pollSerial() {
 }
 
 void setup() {
+  hwWakeRelease();
   Serial.setTxBufferSize(2048);
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);
   hwInit();
-  consoleInit();
+  bool woke = hwWokeFromSleep();
+  consoleInit(woke);
+  if (woke) hwClearInput();
   fpsLastMs = millis();
 }
 

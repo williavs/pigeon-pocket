@@ -37,6 +37,7 @@ An app is one header with four functions: `begin()` once, `tick(in)` 50 times a 
 - Lights: front (pin 3, plain LED) is steady dim when on and rises slightly with `frontLight(0..1)` when in tune or recording; back (pin 48, onboard RGB) gives one soft pulse in the app's colour on a press, beat or `lightTap(0..1)`, or holds a colour for one tick with `backLight(colour, 0..1)`. See rule 3.
 - Some names are taken by the chip's own headers and will not compile: `bit F min max round abs sq tone B0`.
 - Look: photocopied flyer. Ink, paper, one spot colour per screen. Words short, dry, lower case, no exclamation marks.
+- Sleep: `SLEEP_IDLE_S` in `src/handheld.ino` sets the idle timeout (5 min on battery, 60 min if left playing); new apps that keep state must save it in `prepareSleep()`.
 
 ## Try it without the device (optional, Mac/Linux with g++ and zlib)
 `cd sim && make && ./sim shot 0 5 out.png` draws app 0 after 5 seconds to a picture. `./sim play "1:A:900 3:RIGHT 4:SHOT" out` presses buttons.

@@ -420,22 +420,27 @@ static void load() {
   }
 }
 
+static bool writing = false;
 static bool anyDirty() {
   if (dirtyMeta) return true;
   for (int i = 0; i < PADS; i++) if (dirtyPcm[i]) return true;
   return false;
 }
+static bool isRecording() { return recording || recPending; }
+static bool isPlaying() { for (int i = 0; i < PADS; i++) if (smpPlayhead((uint8_t)(i + 1)) >= 0.0f) return true; return false; }
+static bool isWriting() { return writing || anyDirty(); }
 
-// Write to LittleFS ONLY from the main loop, NEVER while anything is playing (flash writes stall audio).
-static bool flushSave() {
+// Write to LittleFS ONLY from the main loop, NEVER while anything is playing (flash writes stall audio). force=true is for sleep.
+static bool flushSave(bool force = false) {
   if (!anyDirty()) return false;
-  if (recording || recPending || synthBusy()) {
+  if (!force && (recording || recPending || synthBusy())) {
 #ifdef SIM_BUILD
     simWriteBlockedWhileBusy++;
 #endif
     return false;
   }
-  if (!initFs()) return false;
+  writing = true;
+  if (!initFs()) { writing = false; return false; }
 
   uint8_t chunk[256];
   for (int i = 0; i < PADS; i++) {
@@ -461,6 +466,8 @@ static bool flushSave() {
       if (!wroteOk) {
         if (LittleFS.exists(pp)) LittleFS.remove(pp);
         setStripAlert("no room left. delete one");
+        writing = false;
+        return false;
       }
     }
 #else
@@ -481,7 +488,7 @@ static bool flushSave() {
         fclose(pf);
       }
     }
-    if (!padOk) return false;
+    if (!padOk) { writing = false; return false; }
 #endif
     dirtyPcm[i] = false;
   }
@@ -504,6 +511,7 @@ static bool flushSave() {
   if (metaOk) simWriteCount++;
 #endif
   if (metaOk) dirtyMeta = false;
+  writing = false;
   return metaOk;
 }
 
@@ -712,6 +720,16 @@ static void begin() {
   setTone(T_WOOD);
   liveKeys(nullptr);
   micOn(true);
+}
+
+static bool flushForSleep() {
+  abortRecording();
+  smpStopTag(0);
+  damp(-1);
+  micOn(false);
+  if (!anyDirty()) return true;
+  bool ok = flushSave(true);
+  return ok && !anyDirty();
 }
 
 static void exitApp() {

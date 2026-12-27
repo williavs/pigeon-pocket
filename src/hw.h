@@ -6,6 +6,7 @@
 
 enum { OUT_PDM, OUT_AMP };
 static const int AUDIO_OUT = OUT_AMP;       // speaker on the MAX98357A. OUT_PDM = the old headphone circuit
+struct SleepState { float idleS; bool usb, held, bot, metronome, beats, recording, looping, writing; };
 
 #ifdef SIM_BUILD
 
@@ -46,6 +47,14 @@ static inline void simMicStep(int frames48k) {
   simRecLev = lv > 1.0f ? 1.0f : lv;
   if (simRecPos >= simRecCap) simRecArmed = false;
 }
+static bool simUsbHost = false;
+static int simSleepCount = 0;
+static inline bool hwUsbHost() { return simUsbHost; }
+static inline const char *hwWakeReason() { return "none"; }
+static inline bool hwWokeFromSleep() { return false; }
+static inline void hwWakeRelease() {}
+static inline void hwClearInput() {}
+static inline void hwSleep() { simSleepCount++; }
 
 #else // ESP32-S3 hardware
 
@@ -54,8 +63,11 @@ static inline void simMicStep(int frames48k) {
 #include "driver/spi_master.h"
 #include "esp_memory_utils.h"
 #include "driver/gpio.h"
+#include "driver/rtc_io.h"
 #include "driver/i2s_pdm.h"
 #include "driver/i2s_std.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_sleep.h"
 #include "esp_err.h"
 
 namespace hw_detail {
@@ -74,6 +86,9 @@ static constexpr uint32_t BOOT_FADE_FRAMES = 9600; // 200 ms fade-in at boot
 
 // Buttons matching Key enum: LEFT, RIGHT, UP, DOWN, A, B
 static const uint8_t BTN_PIN[K_COUNT] = { 44, 8, 1, 2, 5, 4 };
+// Wake pins: UP 1, DOWN 2, B 4, A 5, RIGHT 8. LEFT is GPIO 44 (not an RTC GPIO on ESP32-S3) and cannot wake from deep sleep.
+static constexpr uint64_t WAKE_MASK = (1ULL << 1) | (1ULL << 2) | (1ULL << 4) | (1ULL << 5) | (1ULL << 8);
+static constexpr gpio_num_t WAKE_PINS[5] = { GPIO_NUM_1, GPIO_NUM_2, GPIO_NUM_4, GPIO_NUM_5, GPIO_NUM_8 };
 // The audio task reads the buttons every 2 ms, so a press can pluck a string before the game even knows about it.
 struct BtnState { bool down, stuck; uint8_t low, high; };
 static BtnState btn[K_COUNT];
@@ -120,6 +135,7 @@ static volatile uint32_t audioUnderruns = 0;
 static int16_t *cap = nullptr; static volatile int capN = 0, capLeft = 0; static const int CAPMAX = 96000;   // recorder: what the synth made (L before the speaker stage, and the final sample), 2 s
 static volatile int renderMax = 0;
 static volatile bool soundWant = true; static bool soundOn = false;   // sound 0: no clocks, and the MAX98357A switches itself off
+static volatile bool audioHalt = false, audioHalted = false;
 static volatile int audioUs = 0;   // synth time per 5 ms chunk, x16
 
 static bool motorBad = true;  // no motor in this build: pin 7 stays untouched.        // see audioBegin(): never drive pin 7 while this is set
@@ -261,6 +277,12 @@ static void audioTask(void *) {
   static int16_t buf[AUDIO_CHUNK * 2];
   uint32_t fadePos = 0;
   for (;;) {
+    if (audioHalt) {
+      if (AUDIO_OUT == OUT_AMP && soundOn) { i2s_channel_disable(rxHandle); i2s_channel_disable(txHandle); soundOn = false; }
+      else if (AUDIO_OUT == OUT_PDM && txHandle) { i2s_channel_disable(txHandle); }
+      audioHalted = true;
+      vTaskDelay(portMAX_DELAY);
+    }
     scanButtons();
     uint32_t t0 = micros(); synthRender(buf, (int)AUDIO_CHUNK); { int us = (int)(micros() - t0); if (us > renderMax) renderMax = us; } audioUs += ((int)(micros() - t0) * 16 - audioUs) / 16;   // running mean x16
     if (AUDIO_OUT == OUT_PDM) {
@@ -452,6 +474,70 @@ static inline int hwRenderMax() { int v = hw_detail::renderMax; hw_detail::rende
 static inline bool hwMicAlive() { return hw_detail::micAlive; }
 static inline bool hwMotorBad() { return hw_detail::motorBad; }
 static inline bool hwMotorSeen() { return hw_detail::motorSeen; }
+static inline bool hwUsbHost() { return usb_serial_jtag_is_connected(); }   // true only while a USB host sends SOF; a plain charger returns false
+static inline bool hwWokeFromSleep() { return esp_reset_reason() == ESP_RST_DEEPSLEEP; }
+static inline const char *hwWakeReason() {
+  switch (esp_sleep_get_wakeup_cause()) {
+    case ESP_SLEEP_WAKEUP_EXT1: return "ext1";
+    case ESP_SLEEP_WAKEUP_EXT0: return "ext0";
+    case ESP_SLEEP_WAKEUP_TIMER: return "timer";
+    case ESP_SLEEP_WAKEUP_TOUCHPAD: return "touch";
+    case ESP_SLEEP_WAKEUP_ULP: return "ulp";
+    case ESP_SLEEP_WAKEUP_UNDEFINED: return "none";
+    default: return "other";
+  }
+}
+static inline void hwWakeRelease() {
+  gpio_deep_sleep_hold_dis();
+  gpio_hold_dis((gpio_num_t)hw_detail::T_BL);
+  gpio_hold_dis((gpio_num_t)hw_detail::LED_FRONT);
+  gpio_hold_dis((gpio_num_t)hw_detail::LED_BACK);
+  for (gpio_num_t p : hw_detail::WAKE_PINS) rtc_gpio_deinit(p);
+}
+static inline void hwClearInput() {
+  portENTER_CRITICAL(&hw_detail::btnMux);
+  hw_detail::latchBits = 0;
+  portEXIT_CRITICAL(&hw_detail::btnMux);
+}
+static inline void hwSleep() {
+  using namespace hw_detail;
+  // 1. Fade sound to digital silence before stopping I2S clocks (no pop)
+  toneHz = 0; toneAmp = 0; stopTune(); wheels(0); damp(-1);
+  synthSetMasterVol(0); delay(70);
+  audioMute(true); delay(25);
+  // 2. Stop audioTask + I2S clocks so MAX98357A shuts itself down and LED_FRONT is not rewritten
+  soundWant = false; audioHalt = true;
+  for (int i = 0; i < 100 && !audioHalted; i++) delay(2);
+  // 3. Wait for any in-flight display DMA transfer
+  if (dispDone) xSemaphoreTake(dispDone, pdMS_TO_TICKS(200));
+  // 4. Front LED off, back RGB off (blocking RMT send + >80 us WS2812 latch)
+  ledcWrite(LED_FRONT, 0); ledcDetach(LED_FRONT); pinMode(LED_FRONT, OUTPUT); digitalWrite(LED_FRONT, LOW);
+  rgbLedWrite(LED_BACK, 0, 0, 0); delay(2); pinMode(LED_BACK, OUTPUT); digitalWrite(LED_BACK, LOW);
+  // 5. Backlight low and ST7789 off (DISPOFF 0x28 then SLPIN 0x10, wait 120 ms)
+  ledcWrite(T_BL, 0); ledcDetach(T_BL); pinMode(T_BL, OUTPUT); digitalWrite(T_BL, LOW);
+  tcmd(0x28); tcmd(0x10); delay(120);
+  // 6. Hold pins that could otherwise float backlight or LEDs on (deep_sleep_hold needed on S3 for digital GPIO 48)
+  gpio_hold_en((gpio_num_t)T_BL);
+  gpio_hold_en((gpio_num_t)LED_FRONT);
+  gpio_hold_en((gpio_num_t)LED_BACK);
+  gpio_deep_sleep_hold_en();
+  // 7. Wait until no wake button is held so it does not wake immediately (LEFT=44 is not RTC and cannot wake)
+  for (int hi = 0; hi < 30; ) {
+    bool low = false;
+    for (gpio_num_t p : WAKE_PINS) if (digitalRead((int)p) == LOW) low = true;
+    hi = low ? 0 : hi + 10;
+    delay(10);
+  }
+  // 8. Configure ext1 wake (any low) with RTC pull-ups and RTC_PERIPH kept on
+  for (gpio_num_t p : WAKE_PINS) {
+    rtc_gpio_init(p); rtc_gpio_set_direction(p, RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pullup_en(p); rtc_gpio_pulldown_dis(p);
+  }
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+  esp_sleep_disable_ext1_wakeup_io(0);
+  esp_sleep_enable_ext1_wakeup_io(WAKE_MASK, ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_deep_sleep_start();
+}
 
 void micOn(bool on) { hw_detail::micWant = on; }
 bool micSeen() { return hw_detail::micAlive; }

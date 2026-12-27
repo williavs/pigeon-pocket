@@ -13,14 +13,11 @@ static const Shape &shape(const Pick &p) { const Entry &e = BOOK[p.root][p.kind]
 static void midi(const Pick &p, uint8_t *m) { const Shape &s = shape(p); for (int i = 0; i < 6; i++) m[i] = s.fret[i] < 0 ? 0 : OPEN_STRING[i] + s.fret[i]; }
 static void load() {
   if (loaded) return; loaded = true;
-#ifndef SIM_BUILD
   scoresInit(); Kept k; if (scores_detail::prefs.getBytesLength("kept") == sizeof k) { scores_detail::prefs.getBytes("kept", &k, sizeof k); bool ok = k.count <= 8; for (int i = 0; ok && i < k.count; i++) ok = k.p[i].root < 12 && k.p[i].kind < KINDS && k.p[i].n < BOOK[k.p[i].root][k.p[i].kind].n; if (ok) kept = k; }
-#endif
 }
 static void save() {
-#ifndef SIM_BUILD
+  scoresInit();
   scores_detail::prefs.putBytes("kept", &kept, sizeof kept);
-#endif
 }
 static void say() { uint8_t m[6]; midi(cur, m); damp(-1); strum(syn::E_PLUCK, m, false, .92f, audioNow() + 480); rumble(70, .55f); }
 static void begin() { load(); t = 0; holdA = holdB = ab = rep = flash = 0; for (float &a : amp) a = 0; setTone(T_WOOD); liveKeys(nullptr); say(); }

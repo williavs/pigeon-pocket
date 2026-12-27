@@ -5,9 +5,7 @@
 #include <string.h>
 #include "game.h"
 
-#ifndef SIM_BUILD
 #include <Preferences.h>
-#endif
 
 enum ScreenId { SCR_BOOT, SCR_MENU, SCR_SETTINGS, SCR_PLAY, SCR_PAUSE, SCR_OVER, SCR_SCORES };
 
@@ -30,10 +28,9 @@ namespace scores_detail {
 static constexpr uint32_t TABLE_MAGIC = 0x544E5331u; // "TNS1"
 static uint32_t rngState = 0x12345678u;
 
-#ifndef SIM_BUILD
 static Preferences prefs;
 static bool prefsOpen = false;
-#else
+#ifdef SIM_BUILD
 static const char *simFile = "/tmp/tinsel-scores.dat";
 struct SimRecord {
   uint32_t keyHash;
@@ -127,11 +124,10 @@ uint32_t rnd(uint32_t n) {
 }
 
 static inline void scoresInit() {
-#ifndef SIM_BUILD
   if (!scores_detail::prefsOpen) {
     scores_detail::prefsOpen = scores_detail::prefs.begin("tinsel", false);
   }
-#else
+#ifdef SIM_BUILD
   scores_detail::simLoadFile();
 #endif
 }

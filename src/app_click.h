@@ -5,15 +5,12 @@ namespace click {
 static int bpm = 96, per = 4, mode, ab, rep, nTap; static bool on; static uint32_t next, tap[5]; static int beat, shown; static float t, since; static bool loaded;
 static uint32_t len() { return (uint32_t)(48000 * 60 / bpm); }
 static void save() {
-#ifndef SIM_BUILD
+  scoresInit();
   scores_detail::prefs.putInt("clk", bpm | per << 8 | mode << 12);
-#endif
 }
 static void go(bool y) { on = y; if (y) { next = audioNow() + 2400; beat = 0; shown = per - 1; since = 9; } else save(); }
 static void begin() {
-#ifndef SIM_BUILD
   if (!loaded) { scoresInit(); int v = scores_detail::prefs.getInt("clk", 0); if ((v & 255) >= 40 && (v & 255) <= 240 && (v >> 8 & 15) >= 1 && (v >> 8 & 15) <= 7 && v >> 12 < 3) { bpm = v & 255; per = v >> 8 & 15; mode = v >> 12; } }
-#endif
   loaded = true; t = 0; ab = rep = nTap = 0; liveKeys(nullptr); go(true);
 }
 static void tick(const Input &in) {

@@ -12,14 +12,10 @@ static const int NP = sizeof PIC / sizeof *PIC; static const Inks INK5[6] = { IN
 static const Art &pic(int i) { return i < 26 ? *A_ABC[i] : *PIC[i - 26]; }
 static void load() {
   if (loaded) return; loaded = true;
-#ifndef SIM_BUILD
   scoresInit(); if (scores_detail::prefs.getBytesLength("zine") == sizeof pg) scores_detail::prefs.getBytes("zine", pg, sizeof pg); for (Sheet &q : pg) { if (q.n > MAXB) q.n = 0; for (int i = 0; i < q.n; i++) if (q.b[i].id >= 26 + NP || q.b[i].ink > 4) { q.n = 0; break; } }
-#endif
 }
 static void save() {
-#ifndef SIM_BUILD
-  if (dirty) scores_detail::prefs.putBytes("zine", pg, sizeof pg);
-#endif
+  if (dirty) { scoresInit(); scores_detail::prefs.putBytes("zine", pg, sizeof pg); }
   dirty = false;
 }
 static int filled() { load(); int n = 0; for (Sheet &q : pg) n += q.n > 2; return n; }
@@ -27,7 +23,8 @@ static void page(GFXcanvas16 &c, int k) { print(c, A_SHEET, 0, 0, INKS_EMBER); f
 static void show(GFXcanvas16 &c, float t) { int k = (int)(t / 8) % 4; for (int i = 0; i < 4 && pg[k].n <= 2; i++) k = (k + 1) & 3; page(c, k); }   // the idle screen
 static void begin() { load(); t = 0; ab = rep = holdB = stuck = 0; helpT = 0; setTone(T_WOBBLE); liveKeys(nullptr); }
 static void tick(const Input &in) {
-  t += DT; helpT++; if (stuck) stuck--; if (stuck) backLight(INK5[ink][X_SPOT], 1);   // the ink in her hand if (in.held[K_A] && in.held[K_B]) { usedB = true; if (++ab == 25) { save(); leave(); } return; } ab = 0;
+  t += DT; helpT++; if (stuck) stuck--; if (stuck) backLight(INK5[ink][X_SPOT], 1);   // the ink in her hand
+  if (in.held[K_A] && in.held[K_B]) { usedB = true; if (++ab == 25) { save(); leave(); } return; } ab = 0;
   if (in.hit[K_B]) usedB = false;
   if (in.held[K_B]) {
     holdB++; Sheet &q = pg[cur];
