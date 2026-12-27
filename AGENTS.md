@@ -6,11 +6,13 @@ change at a time, and put it on the device so they can see it.
 ## Build and load
 - `pio run` checks that it compiles. `pio run -t upload` compiles and loads it over USB. There is nothing else to set up beyond `pip install platformio`.
 - No port found: another cable (it must carry data), or hold BOOT on the little chip board, tap RST, let go of BOOT, upload again.
-- Broken? The page at https://williavs.github.io/pigeon-pocket/ puts the original back. Nothing here can damage the hardware except the two rules below.
+- Broken? The page at https://williavs.github.io/pigeon-pocket/ puts the original back. Nothing here can damage the hardware except the first two rules below.
 
-## Two rules that protect the hardware
+## Three rules
 1. Do not change the pins in `src/hw.h`. They are soldered.
 2. Do not raise `LOUD` or the 28000 limit in `src/synth.h`. That is what the speaker can take.
+3. Do not loosen the flash limit (`FLASH_GAP` and the lines marked SAFETY): never more than 3 flashes a second, both lights together, and no flashing the whole screen.
+   It protects people with photosensitive epilepsy. `cd sim && make test` checks the lights.
 
 ## Where things are
 | file | what |
@@ -22,6 +24,9 @@ change at a time, and put it on the device so they can see it.
 | `src/zine.h` | drawing: `print` pictures, `type` text, `label`, `tape`, `shade`, `wire` |
 | `src/synth.h`, `src/guitar.h`, `src/kits.h` | sound |
 | `src/hw.h` | the real screen, buttons, amp and mic |
+| `sim/` | runs the whole thing on a computer, for testing. Nothing in it goes on the device |
+| `tools.py` | talks to the device over USB: `uv run tools.py stat shot:screen.png` prints its health and saves a picture of its screen |
+| `docs/` | the website: instructions, and the files that put the original back |
 | `art/` | the pictures are printed by python: `cd art && uv run make.py` (or `pip install numpy scipy pillow` and `python make.py`). Never edit `src/art.h` by hand. This needs the fonts named in `art/letters.py`; without them, draw with the helpers in `src/zine.h` instead |
 
 ## How an app works
@@ -29,7 +34,7 @@ An app is one header with four functions: `begin()` once, `tick(in)` 50 times a 
 - Buttons: `in.hit[K_A]` = just pressed, `in.held[K_A]` = is down. Keys: `K_LEFT K_RIGHT K_UP K_DOWN K_A K_B`. Holding A+B must leave the app.
 - Draw the whole screen every time and stay under 6 ms. Never use `delay()`, `new` or `malloc` in `tick` or `draw`.
 - Sound: `drum(D_KICK)`, `sfx(SFX_BONUS)`, `pluck(string 0..5, midi note)`, `smp(sample id, loudness, semitones, audioNow())`.
-- Lights: front (pin 3, plain LED) is steady dim when on and rises slightly with `frontLight(0..1)` when in tune or recording; back (pin 48, onboard RGB) gives one soft pulse in the app's colour on a press, beat or `lightTap(0..1)`, or holds a colour for one tick with `backLight(colour, 0..1)`. Capped at 3 flashes a second on purpose (photosensitive epilepsy): do not loosen it.
+- Lights: front (pin 3, plain LED) is steady dim when on and rises slightly with `frontLight(0..1)` when in tune or recording; back (pin 48, onboard RGB) gives one soft pulse in the app's colour on a press, beat or `lightTap(0..1)`, or holds a colour for one tick with `backLight(colour, 0..1)`. See rule 3.
 - Some names are taken by the chip's own headers and will not compile: `bit F min max round abs sq tone B0`.
 - Look: photocopied flyer. Ink, paper, one spot colour per screen. Words short, dry, lower case, no exclamation marks.
 

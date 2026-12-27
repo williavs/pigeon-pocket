@@ -12,7 +12,7 @@ struct Input { bool held[K_COUNT]; bool hit[K_COUNT]; };   // hit = went down du
 // Sound effects are short synth patches; a game may call sfx() as often as it likes, the newest wins its channel.
 enum Sfx { SFX_MOVE, SFX_OK, SFX_BACK, SFX_THROW, SFX_DROP, SFX_SCORE, SFX_BONUS, SFX_HIT, SFX_CRASH, SFX_JUMP, SFX_BUILD, SFX_WARN, SFX_WIN, SFX_LOSE, SFX_COUNT };
 void sfx(Sfx s, float pitch = 1.0f);        // pitch 1.0 = normal; raise it for combos
-void rumble(int ms, float strength = 1.0f, float delayMs = 0);   // the motor; the newest call wins unless a stronger one is still running
+void rumble(int ms, float strength = 1.0f, float delayMs = 0);   // a kick: strong ones pulse the back light (there is no motor); the newest call wins unless a stronger one is still running
 void wheels(float level, float pitch = 1);   // four wheels on asphalt, held until changed; 0 = off. pitch 2+ = metal on a rail
 uint32_t rnd(uint32_t n);                   // 0..n-1, seeded per game start (repeatable in the simulator)
 inline float rndf(float a, float b) { return a + (b - a) * (rnd(100001) / 100000.0f); }

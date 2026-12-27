@@ -218,7 +218,7 @@ static float t = 0;
 static uint8_t padGlow[PADS] = {};
 
 #ifdef SIM_BUILD
-static const char *simDir = "/tmp/matilda-sampler";
+static const char *simDir = "/tmp/pigeon-sampler";
 static uint32_t simWriteCount = 0;
 static uint32_t simWriteBlockedWhileBusy = 0;
 #endif

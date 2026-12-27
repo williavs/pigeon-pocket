@@ -195,7 +195,7 @@ static AUDIO_RAM void samples(float *o, int nf) {
   }
 }
 
-// ---- motor: a coin motor needs a shove to get going, so every buzz starts with 14 ms at full power, then holds its strength ----
+// ---- kicks: written for a vibration motor, now they drive the back light. a coin motor needs a shove to get going, so every buzz starts with 14 ms at full power, then holds its strength ----
 static int bzLeft, bzKick; static float bzLev; static volatile float motorNow, wheelLev, wheelPitch = 1; static volatile uint32_t buzzCount;
 static void buzzOn(int ms, float v) { if (bzLeft > 0 && v < bzLev) return; if (bzLeft <= 0) { bzKick = 14 * 48; buzzCount = buzzCount + 1; } bzLeft = ms * 48; bzLev = v > 1 ? 1 : v; }
 static void buzzStep(int nf) { motorNow = bzLeft > 0 ? (bzKick > 0 ? 1 : .30f + .70f * bzLev) : 0; bzLeft -= nf; bzKick -= nf; if (bzLeft < 0) bzLeft = 0; }

@@ -1,11 +1,11 @@
 // Hardware abstraction: ST7789 double-buffered SPI display (Core 0), debounced buttons + stuck
-// detection, 48 kHz PDM headphone or I2S MAX98357A speaker audio (Core 0), optional haptic motor.
+// detection, 48 kHz PDM headphone or I2S MAX98357A speaker audio (Core 0). Leftover motor code stays switched off: pin 7 belongs to the amp.
 #pragma once
 #include "game.h"
 #include "synth.h"
 
 enum { OUT_PDM, OUT_AMP };
-static const int AUDIO_OUT = OUT_AMP;       // speaker on the MAX98357A + motor on 7. OUT_PDM = the old headphone circuit
+static const int AUDIO_OUT = OUT_AMP;       // speaker on the MAX98357A. OUT_PDM = the old headphone circuit
 
 #ifdef SIM_BUILD
 
@@ -60,7 +60,7 @@ static inline void simMicStep(int frames48k) {
 
 namespace hw_detail {
 
-// Display pins (ST7789 240x135 landscape, no reset pin; orientation = curator-radio tftFlip=true)
+// Display pins (ST7789 240x135 landscape, no reset pin)
 static constexpr int T_BL = 13, T_DC = 12, T_CS = 11, T_DA = 10, T_CL = 9;
 static constexpr int LED_FRONT = 3, LED_BACK = 48;   // front: plain LED through 330R (GPIO3 has a weak 2.5 V divider: harmless here). back: the WS2812 on the chip board
 static constexpr int MOTOR_PIN = 7;          // through S8050 + 1k; only driven when AUDIO_OUT == OUT_AMP
@@ -157,7 +157,7 @@ static void tftBegin() {
   tcmd(0x3A, { 0x55 });
   tcmd(0x21);
   tcmd(0x13);
-  tcmd(0x36, { 0xA0 }); // landscape, curator-radio tftFlip = true
+  tcmd(0x36, { 0xA0 }); // landscape
   int x0 = 40, y0 = 52, x1 = x0 + W - 1, y1 = y0 + H - 1;
   tcmd(0x2A, { (uint8_t)(x0 >> 8), (uint8_t)x0, (uint8_t)(x1 >> 8), (uint8_t)x1 });
   tcmd(0x2B, { (uint8_t)(y0 >> 8), (uint8_t)y0, (uint8_t)(y1 >> 8), (uint8_t)y1 });

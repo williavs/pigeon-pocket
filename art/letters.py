@@ -3,7 +3,7 @@
 # ///
 """MATILDA: seven letters cut out of seven different things."""
 from press import *
-import os; OUT = os.environ.get("OUT", "/tmp/matilda-art"); os.makedirs(OUT, exist_ok=True)
+import os; OUT = os.environ.get("OUT", "/tmp/pigeon-art"); os.makedirs(OUT, exist_ok=True)
 BOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "board.jpg")
 def letter(ch, fnt, w, h, bg, fg, seed, spot=None, tex=None, fill=.80, dx=0, stretch=None):
     """bg/fg: 'paper' 'ink' 'spot'; tex: None, 'dots', 'lines', 'tab', 'board'"""

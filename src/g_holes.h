@@ -130,7 +130,7 @@ static int endT;
 static bool didPump, didPop, didSpin;
 static float tipCool;
 
-// Stats exposed for test_skate.cpp verification
+// Stats, read by the tests
 static int tumblesStarted, tumblesRecovered, cleanLands, sketchyLands, tricksBanked, friesGot;
 
 // Audio

@@ -3,5 +3,6 @@ sync.sh
 __pycache__/
 sim/sim
 sim/sim-san
+sim/test-light
 .DS_Store
 release.sh
