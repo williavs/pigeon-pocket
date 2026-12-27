@@ -29,6 +29,7 @@ An app is one header with four functions: `begin()` once, `tick(in)` 50 times a 
 - Buttons: `in.hit[K_A]` = just pressed, `in.held[K_A]` = is down. Keys: `K_LEFT K_RIGHT K_UP K_DOWN K_A K_B`. Holding A+B must leave the app.
 - Draw the whole screen every time and stay under 6 ms. Never use `delay()`, `new` or `malloc` in `tick` or `draw`.
 - Sound: `drum(D_KICK)`, `sfx(SFX_BONUS)`, `pluck(string 0..5, midi note)`, `smp(sample id, loudness, semitones, audioNow())`.
+- Lights: front (pin 3, plain LED) is steady dim when on and rises slightly with `frontLight(0..1)` when in tune or recording; back (pin 48, onboard RGB) gives one soft pulse in the app's colour on a press, beat or `lightTap(0..1)`, or holds a colour for one tick with `backLight(colour, 0..1)`. Capped at 3 flashes a second on purpose (photosensitive epilepsy): do not loosen it.
 - Some names are taken by the chip's own headers and will not compile: `bit F min max round abs sq tone B0`.
 - Look: photocopied flyer. Ink, paper, one spot colour per screen. Words short, dry, lower case, no exclamation marks.
 
@@ -36,4 +37,11 @@ An app is one header with four functions: `begin()` once, `tick(in)` 50 times a 
 `cd sim && make && ./sim shot 0 5 out.png` draws app 0 after 5 seconds to a picture. `./sim play "1:A:900 3:RIGHT 4:SHOT" out` presses buttons.
 
 ## Pins (soldered)
-screen CL 9, DA 10, CS 11, DC 12, BL 13. buttons LEFT 44 (RX), RIGHT 8, UP 1, DOWN 2, B 4, A 5. amp BCLK 35, LRC 7, DIN 14. mic SCK 35, WS 7, SD 6.
+| part | pins |
+|---|---|
+| screen | CL 9, DA 10, CS 11, DC 12, BL 13 |
+| buttons | LEFT 44 (RX), RIGHT 8, UP 1, DOWN 2, B 4, A 5 |
+| amp | BCLK 35, LRC 7, DIN 14 |
+| mic | SCK 35, WS 7, SD 6 |
+| front LED | 3 (plain LED, through 330R) |
+| back RGB | 48 (onboard RGB) |

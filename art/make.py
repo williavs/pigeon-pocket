@@ -31,7 +31,7 @@ art("A_STREET", *(lambda b: (b[0], M, b[1]))(suburb())); art("A_P_WIRES", poster
 A = lambda n, p, sp: art(n, p[0], sp, p[1])
 for k, b in enumerate(BODY): A(f"A_BODY{k}", body(b, K), K)
 for k in range(6): A(f"A_DECK{k}", deck(k), K)
-A("A_HOLE0", hole(30, 1), K); A("A_HOLE1", hole(42, 2), K); A("A_HOLE2", hole(56, 3), K); A("A_HYDRANT", hydrant(), K); A("A_CONE", cone(), K); A("A_CART", cart(), K); A("A_SNOW", snow(), K); A("A_RAIL", rail(), K); A("A_LEDGE", ledge(), K)
+A("A_HOLE0", hole(30, 1), K); A("A_HOLE1", hole(42, 2), K); A("A_HOLE2", hole(56, 3), K); A("A_HYDRANT", hydrant(), K); A("A_CONE", cone(), K); A("A_CART", cart(), K); A("A_SNOW", snow(), K); A("A_RAIL", rail(), K); A("A_LEDGE", ledge(), K); A("A_SFRY", sfry(), "all"); A("A_BARR", barr(), K)
 A("A_MOON", moon(), K); A("A_FOOT0", foot(0), PL); A("A_FOOT1", foot(1), PL); art("A_P_HOLES", poster_potholes(), K); art("A_P_CLICK", poster_click(), PL)
 for k in range(5): A(f"A_DUEL{k}", duel(k, BL), "all"); A(f"A_DUELB{k}", duel(k, PL), "all"); A(f"A_ASK{k}", oracle(k), "all")
 A("A_FRY", fry(), "all"); A("A_CAP", cap(), "all"); A("A_LEAF", leaf(), "all"); art("A_P_FRY", poster_fry(), "all"); art("A_P_ASK", poster_ask(), "all"); art("A_P_BEATS", poster_beats(), M)

@@ -44,6 +44,13 @@ void liveKeys(const LiveKey *map6);         // copied; nullptr = off
 void liveShape(int i, const uint8_t *midi6); // chord i (0..3) for the strums
 int liveChord();                            // which one is held now
 float bandLevel(int s);                     // like stringLevel, for the backing guitar
+// Two lights. Front (one colour): steady dim power light; an app may slowly raise it with frontLight(). Back (any colour): off by default,
+// pulses in the app's colour on presses, kicks and lightTap(); an app may hold a colour, every tick, for as long as it wants.
+void frontLight(float v);                   // 0..1, held until changed
+void backLight(uint16_t colour, float v);   // this tick only
+void lightTap(float v);                     // 0..1, one soft back-light pulse (dropped inside FLASH_GAP)
+float frontNow();                           // how bright the front one is right now
+float pulseNow();                           // how bright the back pulse is right now
 // The microphone (INMP441). 12 kHz mono, always the newest samples; plus 24 kHz capture into caller buffer (PSRAM).
 void micOn(bool on);
 bool micSeen();                             // has it ever sent anything but zeros

@@ -71,3 +71,46 @@ static inline int step9(float t) { return (int)(t * 9); }              // stop-m
 static void lamp(GFXcanvas16 &c, float x) {                            // the photocopier's light, passing at x
   for (int j = 0; j < H; j++) { uint16_t *p = c.getBuffer() + j * W; for (int d = -26; d < 14; d++) { int i = (int)x + d; if (i < 0 || i >= W) continue; int t = d < 0 ? (26 + d) * 32 / 26 : 32 - d * 2; p[i] = blend(p[i], rgb(236, 255, 236), t > 32 ? 32 : t); } }
 }
+// Rotated sprite blit: inverse mapping, nearest sample, clipped, index 0 transparent. rad > 0 = CCW on screen (nose up).
+static void printRot(GFXcanvas16 &c, const Art &a, int cx, int cy, float rad, Inks in, float px = -1.0f, float py = -1.0f) {
+  if (px < 0.0f) px = a.w * 0.5f;
+  if (py < 0.0f) py = a.h * 0.5f;
+  if (fabsf(rad) < 0.015f) { print(c, a, cx - (int)(px + 0.5f), cy - (int)(py + 0.5f), in); return; }
+  float ca = cosf(rad), sa = sinf(rad);
+  float lx[2] = { -px, a.w - px }, ly[2] = { -py, a.h - py };
+  float mnx = 1e9f, mxx = -1e9f, mny = 1e9f, mxy = -1e9f;
+  for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+    float rx = lx[i] * ca + ly[j] * sa, ry = -lx[i] * sa + ly[j] * ca;
+    if (rx < mnx) mnx = rx;
+    if (rx > mxx) mxx = rx;
+    if (ry < mny) mny = ry;
+    if (ry > mxy) mxy = ry;
+  }
+  int x0 = cx + (int)floorf(mnx), x1 = cx + (int)ceilf(mxx);
+  int y0 = cy + (int)floorf(mny), y1 = cy + (int)ceilf(mxy);
+  if (x0 < 0) x0 = 0;
+  if (x1 >= W) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 >= H) y1 = H - 1;
+  if (x0 > x1 || y0 > y1) return;
+  int row = (a.w + 1) / 2;
+  int32_t du = (int32_t)(ca * 65536.0f), dv = (int32_t)(sa * 65536.0f);
+  uint16_t *buf = c.getBuffer();
+  for (int y = y0; y <= y1; y++) {
+    float dy = (float)(y - cy), dx = (float)(x0 - cx);
+    int32_t u = (int32_t)((dx * ca - dy * sa + px) * 65536.0f);
+    int32_t v = (int32_t)((dx * sa + dy * ca + py) * 65536.0f);
+    uint16_t *dst = buf + y * W;
+    for (int x = x0; x <= x1; x++) {
+      if (u >= 0 && v >= 0) {
+        int si = u >> 16, sj = v >> 16;
+        if (si < a.w && sj < a.h) {
+          uint8_t b = a.px[sj * row + (si >> 1)];
+          int val = (si & 1) ? (b & 15) : (b >> 4);
+          if (val) dst[x] = in[val];
+        }
+      }
+      u += du; v += dv;
+    }
+  }
+}

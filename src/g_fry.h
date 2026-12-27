@@ -19,6 +19,7 @@ static void tick(const Input &in) {
   bool l = in.hit[K_LEFT] || in.hit[K_RIGHT] || in.hit[K_UP] || in.hit[K_DOWN], r = in.hit[K_A] || in.hit[K_B];
   if (st == ASKING) { if (in.hit[K_LEFT] || in.hit[K_RIGHT] || in.hit[K_UP] || in.hit[K_DOWN]) { two ^= 1; drum(D_TICK, .7f); rumble(20, .5f); } if (in.hit[K_A] && stT > 10) { drum(D_KICK, .8f); next(); } return; }
   if (st == WAIT) { if (stT == waitT) { st = DROP; stT = 0; landed = audioNow() + LATENCY_FRAMES; if (what == FRY) { drum(D_KICK, 1); drum(D_SNARE, .8f); sfx(SFX_BONUS); } else { drum(D_HAT, .8f); drum(D_TICK, .4f); } } }
+  if (st == EAT && !foul) backLight(winner ? INKS_PLUM[X_SPOT] : INKS_BLUE[X_SPOT], stT < 30 ? 1 : .5f);   // the winner's colour
   if (st == WAIT || st == DROP) { if (l) { peck(0); return; } if (two && r) { peck(1); return; } if (!two && r) { peck(0); return; } }
   if (st == DROP) { if (what != FRY && stT > 60) next(); else if (what == FRY && !two && stT * 20 >= birdMs) { ms = birdMs; static char b[24]; snprintf(b, sizeof b, "%d ms. it's a pigeon", ms); end(1, b); } else if (stT > 150) next(); }
   if (st == EAT && stT > 85) { if (won[winner] >= 5) { st = WON; stT = 0; } else next(); }

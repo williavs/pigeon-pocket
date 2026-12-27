@@ -27,7 +27,7 @@ static void page(GFXcanvas16 &c, int k) { print(c, A_SHEET, 0, 0, INKS_EMBER); f
 static void show(GFXcanvas16 &c, float t) { int k = (int)(t / 8) % 4; for (int i = 0; i < 4 && pg[k].n <= 2; i++) k = (k + 1) & 3; page(c, k); }   // the idle screen
 static void begin() { load(); t = 0; ab = rep = holdB = stuck = 0; helpT = 0; setTone(T_WOBBLE); liveKeys(nullptr); }
 static void tick(const Input &in) {
-  t += DT; helpT++; if (stuck) stuck--; if (in.held[K_A] && in.held[K_B]) { usedB = true; if (++ab == 25) { save(); leave(); } return; } ab = 0;
+  t += DT; helpT++; if (stuck) stuck--; if (stuck) backLight(INK5[ink][X_SPOT], 1);   // the ink in her hand if (in.held[K_A] && in.held[K_B]) { usedB = true; if (++ab == 25) { save(); leave(); } return; } ab = 0;
   if (in.hit[K_B]) usedB = false;
   if (in.held[K_B]) {
     holdB++; Sheet &q = pg[cur];
@@ -36,7 +36,7 @@ static void tick(const Input &in) {
   }
   if (holdB) { if (!usedB && holdB < 20) { id = id < 26 ? (id + 1) % 26 : 26 + (id - 25) % NP; drum(D_TICK, .4f); rumble(10, .2f); } holdB = 0; }
   int dx = in.held[K_RIGHT] - in.held[K_LEFT], dy = in.held[K_DOWN] - in.held[K_UP]; rep = dx || dy ? rep + 1 : 0; float v = rep < 8 ? (rep == 1 ? 1 : 0) : rep < 30 ? 1.4f : 3.2f; x += dx * v; y += dy * v; x = x < 0 ? 0 : x > W ? W : x; y = y < 0 ? 0 : y > H ? H : y;
-  if (in.hit[K_A] && pg[cur].n < MAXB) { pg[cur].b[pg[cur].n++] = { (uint8_t)id, (uint8_t)ink, (int16_t)x, (int16_t)y }; dirty = true; stuck = 8; drum(D_KICK, .7f); drum(D_TICK, .5f, 20); rumble(40, .9f); }
+  if (in.hit[K_A] && pg[cur].n < MAXB) { pg[cur].b[pg[cur].n++] = { (uint8_t)id, (uint8_t)ink, (int16_t)x, (int16_t)y }; dirty = true; stuck = 8; backLight(INK5[ink][X_SPOT], 1); drum(D_KICK, .7f); drum(D_TICK, .5f, 20); rumble(40, .9f); }
 }
 static void draw(GFXcanvas16 &c) {
   Inks in = INK5[ink]; page(c, cur); const Art &a = pic(id); if (!stuck) { int lift = 3 + (step9(t) / 3 & 1); int X = (int)x - a.w / 2, Y = (int)y - a.h / 2; static const uint16_t G = INKS_EMBER[X_K4], SH[16] = { 0, G, G, G, G, G, G, G, G, G, G, G, G, G, G, G }; print(c, a, X + lift, Y + 3, SH); print(c, a, X - 1, Y - lift, in); }   // held just above the paper

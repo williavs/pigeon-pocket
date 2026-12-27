@@ -10,6 +10,7 @@ static void tick(const Input &in) {
   t += DT; if (seen > 0) seen -= DT; if (deaf) deaf--;
   if (in.held[K_A] && in.held[K_B]) { if (++ab == 25) { damp(-1); micOn(false); leave(); } return; } ab = 0;
   for (int s = 0; s < 6; s++) if (in.hit[STRING_KEY[s]]) { damp(-1); pluck(s, OPEN_STRING[s], .8f, 5); deaf = 70; lastStr = s; seen = 0; }   // do not tune to ourselves
+  { bool good = seen > 0 && fabsf(cents) < 4; frontLight(good ? 1 : 0); if (good) backLight(INKS_MOSS[X_SPOT], 1); else if (seen > 0) { float c = fabsf(cents) / 50; backLight(cents < 0 ? INKS_BLUE[X_SPOT] : INKS_EMBER[X_SPOT], .35f + .5f * (1 - c)); } }   // blue = tighter, orange = looser, green and both lights = there
   if (deaf || ++wait < 4) return; wait = 0;                                 // 12 answers a second
   if (!micLatest(buf, pitch::WIN + pitch::LAG1)) return; pitch::Found f = pitch::find(buf); level += (f.level - level) * .4f; if (!f.hz || f.clear < .8f) return;
   float m = 69 + 12 * log2f(f.hz / 440); int n = (int)floorf(m + .5f);

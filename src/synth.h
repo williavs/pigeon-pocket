@@ -199,6 +199,25 @@ static AUDIO_RAM void samples(float *o, int nf) {
 static int bzLeft, bzKick; static float bzLev; static volatile float motorNow, wheelLev, wheelPitch = 1; static volatile uint32_t buzzCount;
 static void buzzOn(int ms, float v) { if (bzLeft > 0 && v < bzLev) return; if (bzLeft <= 0) { bzKick = 14 * 48; buzzCount = buzzCount + 1; } bzLeft = ms * 48; bzLev = v > 1 ? 1 : v; }
 static void buzzStep(int nf) { motorNow = bzLeft > 0 ? (bzKick > 0 ? 1 : .30f + .70f * bzLev) : 0; bzLeft -= nf; bzKick -= nf; if (bzLeft < 0) bzLeft = 0; }
+// Front = steady dim power light (~5/255, slowly raised to ~19/255 by frontLight). Back pulses share one flash limiter here.
+static const float FRONT_BASE = .38f, FRONT_HI = .75f;
+static volatile float frontHold, frontLev = FRONT_BASE, tapReq, pulseLev;
+static volatile bool backBusy;
+// SAFETY, do not loosen: never more than 3 flashes a second (photosensitive epilepsy), soft edges both ways, low light.
+static const int FLASH_GAP = 48000 * 40 / 100;                       // samples between two flashes (both lights combined): 0.40 s = 2.5 a second at most
+static volatile int flashSince = FLASH_GAP;
+static bool flashTry() { SYNTH_LOCK(); bool ok = flashSince >= FLASH_GAP; if (ok) flashSince = 0; SYNTH_UNLOCK(); return ok; }
+static void lightStep(int nf) {
+  static float target = 0, seen = 0, held = 0;
+  SYNTH_LOCK(); if (flashSince < FLASH_GAP) flashSince = flashSince + nf; SYNTH_UNLOCK();
+  if (frontHold <= 0) held = 0; else if (frontHold <= held) held = frontHold; else if (flashTry()) held = frontHold;     // a held light that flickers on and off counts as flashes too
+  float h = FRONT_BASE + (FRONT_HI - FRONT_BASE) * held, f = frontLev; f += (h - f) * nf * (1 / 19200.0f); frontLev = fabsf(f - h) < .001f ? h : f;   // slow ~0.4 s time constant
+  float tap = tapReq; if (tap > 0) tapReq = 0;
+  float v = motorNow > .55f ? motorNow : 0, ask = v > 0 && seen <= 0 ? v : 0; seen = v; if (tap > ask) ask = tap;
+  if (backBusy) target = 0; else if (ask > 0 && flashTry()) target = ask;
+  target -= nf * (1 / 9600.0f); if (target < 0) target = 0;
+  float p = pulseLev; p += (target - p) * nf * (target > p ? 1 / 1900.0f : 1 / 6500.0f); pulseLev = p < .004f ? 0 : p;   // rises in 40 ms, fades over a third of a second
+}
 
 // ---- game effects: two voices, everything through a soft filter so nothing beeps ----
 struct Patch { uint8_t wave; float f0, f1, sec, gain, cut; };         // wave 0 = tone, 1 = noise, 2 = both
@@ -382,6 +401,10 @@ bool synthBusy() {
 }
 void sfx(Sfx s, float pitch) { if (s >= 0 && s < SFX_COUNT) syn::push(syn::E_SFX, s, pitch < .25f ? .25f : pitch > 4 ? 4 : pitch, 1, 0); }
 void rumble(int ms, float v, float delay) { syn::push(syn::E_BUZZ, 0, ms, v, delay); }
+void frontLight(float v) { syn::frontHold = v < 0 ? 0 : v > 1 ? 1 : v; }
+float frontNow() { return syn::frontLev; }
+void lightTap(float v) { v = v < 0 ? 0 : v > 1 ? 1 : v; if (v > syn::tapReq) syn::tapReq = v; }
+float pulseNow() { return syn::pulseLev; }
 void wheels(float level, float pitch) { syn::wheelLev = level; syn::wheelPitch = pitch; }
 void setTone(Tone t) { syn::toneSel = t; }
 uint32_t audioNow() { return syn::now; }
@@ -447,9 +470,9 @@ AUDIO_RAM void synthRender(int16_t *out, int frames) {
       if (e.kind == E_PLUCK) { strings::start(e.s, e.midi, e.vel, off); heard[heardN & 63] = { now + off, e.s, e.midi, e.vel }; heardN = heardN + 1; }
       else if (e.kind == E_BAND) strings::start(6 + e.s, e.midi, e.vel, off);
       else if (e.kind == E_DAMP) { for (int s = 0; s < 6; s++) if (e.s == 255 || e.s == s) strings::str[s].mute = true; }
-      else if (e.kind == E_DRUM) { drumOn(e.s, e.vel); dOff = off; }        // ponytail: drums landing in one 2 ms chunk share an offset
+      else if (e.kind == E_DRUM) { drumOn(e.s, e.vel); dOff = off; if (e.s == D_KICK) buzzOn(30, e.vel); }        // ponytail: drums landing in one 2 ms chunk share an offset
       else if (e.kind == E_BUZZ) buzzOn((int)e.midi, e.vel);
-      else if (e.kind == E_SMP) smpOn(e.s, e.vel, e.midi, off);
+      else if (e.kind == E_SMP) { smpOn(e.s, e.vel, e.midi, off); if (e.s < 30 && e.s % 10 == 0) buzzOn(30, .9f); else if (e.s < 30 && e.s % 10 == 1) buzzOn(12, .25f); }   // kicks and snares of the three kits
       else if (e.kind == E_USMP) smpUserOn(ubox[e.s & 63], e.vel, e.midi, off);
       else { Patch p = PATCH[e.s]; p.f0 *= e.midi; p.f1 *= e.midi; fx[fxNext] = { true, p, 0, 0, 0 }; fxNext ^= 1; fOff = off; }
     }
@@ -462,7 +485,7 @@ AUDIO_RAM void synthRender(int16_t *out, int frames) {
     for (int f = 0; f < nf; f++) { l[f] += bl[f]; r[f] += br[f]; }
     roomStage(l, r, nf, toneSel == T_WOBBLE ? .16f : .07f);
     for (int f = 0; f < nf; f++) raw[f] = 0;
-    drums(raw, dOff, nf); samples(raw, nf); effects(raw, fOff, nf); wheelsStage(raw, nf); buzzStep(nf);
+    drums(raw, dOff, nf); samples(raw, nf); effects(raw, fOff, nf); wheelsStage(raw, nf); buzzStep(nf); lightStep(nf);
     float m = recMute ? 0.0f : master;
     for (int f = 0; f < nf; f++) {
       if (recMute) { masterCur -= 1.0f / 64.0f; if (masterCur < 0.0f) masterCur = 0.0f; }

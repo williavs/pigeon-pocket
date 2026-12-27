@@ -1080,6 +1080,7 @@ static void tickJam(const Input &in) {
 
 static void tick(const Input &in) {
   t += DT;
+  frontLight(recording ? 1 : 0); if (recording) backLight(INKS_EMBER[X_SPOT], .9f);   // both lights on = it is listening
   if (stripAlertTicks > 0) {
     if (--stripAlertTicks == 0) stripAlert[0] = 0;
   }

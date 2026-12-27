@@ -14,6 +14,7 @@ static void tick(const Input &in) {
   t += DT; stT++; if (in.held[K_A] && in.held[K_B]) { if (++ab == 25) { leave(); return; } } else ab = 0;
   bool any = false; for (bool h : in.hit) any |= h;
   if (any && st != THINK) { st = THINK; stT = 0; waitT = 55 + rnd(50); bool again; do { now = rnd(N); again = false; for (int i = 0; i < ns; i++) again |= seen[i] == now; } while (again); if (ns == 12) memmove(seen, seen + 1, 11 * sizeof *seen), ns = 11; seen[ns++] = now; coo(.9f + rndf(0, .2f), 0); }
+  if (st == THINK) backLight(INKS_BLUE[X_SPOT], .55f + .25f * sinf(stT * .09f)); else if (st == SPEAK && stT < 40) backLight(INKS_EMBER[X_SPOT], 1);
   if (st == THINK) { if (stT % 14 == 0) { rumble(16, .2f); drum(D_TICK, .25f); } if (stT >= waitT) { st = SPEAK; stT = 0; rumble(160, 1); drum(D_KICK, .9f); static const uint8_t CH[6] = { 0, 45, 52, 57, 60, 64 }; for (int s = 1; s < 6; s++) pluck(s, CH[s], .6f, s * 22); } }
 }
 static void draw(GFXcanvas16 &c) {

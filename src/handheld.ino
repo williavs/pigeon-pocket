@@ -21,6 +21,35 @@ static uint16_t *old = nullptr;                      // the sheet that was in th
 static void (*pending)() = nullptr;                  // change of screen, carried out by consoleDraw() once the old one is copied
 static float bAmp[6], bPh[6];
 
+static uint16_t backCol = 0, backWant = 0; static float backV = 0, backWantV = 0; static bool backAsked = false;
+void backLight(uint16_t c, float v) { backWant = c; backWantV = v; backAsked = true; }
+static uint16_t appColour(const char *n) {            // the ink each app is printed in
+  static const struct { const char *n; const uint16_t *in; } T[] = { { "wires", INKS_MARIGOLD }, { "beats", INKS_MARIGOLD }, { "read me", INKS_MARIGOLD }, { "ask", INKS_BLUE }, { "tuner", INKS_BLUE }, { "zine", INKS_BLUE }, { "chords", INKS_MOSS }, { "click", INKS_PLUM } };
+  for (auto &t : T) if (!strcmp(t.n, n)) return t.in[X_SPOT]; return INKS_EMBER[X_SPOT];
+}
+static void lightsTick() {                            // the back one: off by default, pulses in the app's colour unless an app asks for a colour
+  uint16_t appCol = screen == SCR_BOOT ? INKS_EMBER[X_SPOT] : appColour(GAMES[selGame]->name);
+  // SAFETY, do not loosen (see lightStep in synth.h): a new colour at most twice a second, through dark, and it can only swell slowly
+  static uint16_t holdCol = 0; static float holdV = 0; static bool holdOn = false, holdFade = false; static int since = 30;
+  if (since < 30) since++;
+  bool want = backAsked && backWantV > 0; backAsked = false;
+  if (want) {
+    if (!holdOn) { if (syn::flashTry()) { holdOn = holdFade = true; holdCol = backWant; holdV = backWantV; since = 0; } }
+    else if (backWant != holdCol) { if (since >= 30 && syn::flashTry()) { holdCol = backWant; holdV = backWantV; since = 0; } }
+    else holdV = backWantV;
+  } else { holdOn = false; holdV = 0; }
+  if (holdOn) {
+    if (backCol != holdCol && backV > .06f) backV *= .80f;
+    else { backCol = holdCol; float d = (holdV - backV) * .10f; backV += d > .02f ? .02f : d < -.02f ? -.02f : d; }
+  } else if (holdFade) {
+    float d = -backV * .10f; if (d > -.008f) d = -.008f; if (d < -.02f) d = -.02f; backV += d;
+    if (backV <= 0) { backV = 0; holdFade = false; }
+  } else {
+    float p = pulseNow(); if (backV <= .10f) backCol = appCol; backV = p;
+  }
+  syn::backBusy = want || holdOn || holdFade;
+  hwLights(.35f + .065f * brightStep, backCol, backV, isDimmed);
+}
 static void loadTable() { curTable = scoresLoad(GAMES[selGame]->name, GAMES[selGame]->uncle); }
 static void openStrings(float vel) { LiveKey k[6]; for (int i = 0; i < 6; i++) k[STRING_KEY[i]] = { (int8_t)i, (float)OPEN_STRING[i] + (i == 1 || i == 2 ? 2 : 0), vel }; setTone(T_WOBBLE); liveKeys(k); }   // E minor
 static void startGame(int idx, uint32_t seed) {
@@ -30,7 +59,7 @@ static int hintsLeft = 6;                             // the first few times som
 static float hintT = 9;
 static void doStart() { startGame(selGame, 0); if (hintsLeft > 0) { hintsLeft--; hintT = 0; hintsSave(hintsLeft); } }
 static void enterBoot() { screen = SCR_BOOT; screenTime = 0; holdT = 0; openStrings(.8f); }
-static void enterMenu() { stopTune(); wheels(0); damp(-1); liveKeys(nullptr); setTone(T_WOBBLE); screen = SCR_MENU; screenTime = 0; slide = 0; botOverride = false; loadTable(); }
+static void enterMenu() { frontLight(0); stopTune(); wheels(0); damp(-1); liveKeys(nullptr); setTone(T_WOBBLE); screen = SCR_MENU; screenTime = 0; slide = 0; botOverride = false; loadTable(); }
 static void enterOver() { wheels(0); loadTable(); qualifies = scoresQualifies(curTable, lastScore); initSlot = 0; newRank = -1; screen = SCR_OVER; screenTime = 0; stopTune(); }
 static void enterScores() { loadTable(); screen = SCR_SCORES; screenTime = 0; }
 static void go(void (*f)()) { if (!pending) pending = f; }
@@ -43,7 +72,9 @@ static void consoleInit() {
 }
 
 static bool resting();
-static void consoleTick(const Input &in) {
+static void consoleStep(const Input &in);
+static void consoleTick(const Input &in) { consoleStep(in); lightsTick(); for (bool h : in.hit) if (h) { lightTap(.85f); break; } }
+static void consoleStep(const Input &in) {
   uiTime += DT; screenTime += DT; if (hintT < 9) hintT += DT; if (wipe < 9) wipe += DT / .42f;
   bool any = false, held = false; for (int i = 0; i < K_COUNT; i++) { any |= in.hit[i]; held |= in.held[i]; }
   if (any && resting()) { idleTime = 0; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); } return; }
@@ -197,6 +228,8 @@ static void handleSerialLine(char *line) {
     hwSound(atoi(line + 6) != 0); delay(20); Serial.printf("OK sound %d\n", hwSoundOn());
   } else if (!strncmp(line, "vol ", 4)) {
     volStep = atoi(line + 4); volStep = volStep < 0 ? 0 : volStep > 10 ? 10 : volStep; synthSetMasterVol(volStep); Serial.printf("OK vol %d\n", volStep);
+  } else if (!strcmp(line, "leds")) {                       // front on, then back red, green, blue, white
+    frontLight(1); delay(900); frontLight(0); static const uint16_t C[4] = { 0xF800, 0x07E0, 0x001F, 0xFFFF }; for (uint16_t k : C) { hwLights(1, k, 1); delay(700); } hwLights(1, 0, 0); Serial.print("OK leds: front, red, green, blue, white\n");
   } else if (!strcmp(line, "menu")) {
     enterMenu(); Serial.print("OK menu\n");
   } else if (!strcmp(line, "boot")) {

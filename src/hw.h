@@ -11,6 +11,7 @@ static const int AUDIO_OUT = OUT_AMP;       // speaker on the MAX98357A + motor 
 
 static inline void hwSetBacklight(int /*bright1to10*/, bool /*dimmed*/) {}
 static inline void *hwBigAlloc(size_t n) { return calloc(1, n); }
+static float simBack = 0; static uint16_t simBackCol = 0; static bool simDim = false; static inline void hwLights(float s, uint16_t c, float v, bool dim = false) { simBack = dim ? 0 : v * s; simBackCol = c; simDim = dim; }
 static float simMicHz = 0; static uint32_t simMicT = 0;                   // the simulator's ears: a decaying string at simMicHz
 static int16_t (*simMicGen)(uint32_t idx24k) = nullptr;                   // optional custom 24 kHz fake mic source for tests
 static int16_t *simRecDst = nullptr;
@@ -61,6 +62,7 @@ namespace hw_detail {
 
 // Display pins (ST7789 240x135 landscape, no reset pin; orientation = curator-radio tftFlip=true)
 static constexpr int T_BL = 13, T_DC = 12, T_CS = 11, T_DA = 10, T_CL = 9;
+static constexpr int LED_FRONT = 3, LED_BACK = 48;   // front: plain LED through 330R (GPIO3 has a weak 2.5 V divider: harmless here). back: the WS2812 on the chip board
 static constexpr int MOTOR_PIN = 7;          // through S8050 + 1k; only driven when AUDIO_OUT == OUT_AMP
 static constexpr int MOTOR_FULL = 178;       // of 255: a 3 V motor on the 5 V rail gets about 3.3 V on average
 static constexpr gpio_num_t PDM_L = GPIO_NUM_6, PDM_R = GPIO_NUM_7;
@@ -121,6 +123,7 @@ static volatile bool soundWant = true; static bool soundOn = false;   // sound 0
 static volatile int audioUs = 0;   // synth time per 5 ms chunk, x16
 
 static bool motorBad = true;  // no motor in this build: pin 7 stays untouched.        // see audioBegin(): never drive pin 7 while this is set
+static volatile float ledScale = .8f; static volatile bool ledDim = false;     // follows the "light" setting; dim keeps front ~2/255 and back off
 static bool motorSeen = false;       // a transistor base on pin 7 was found at power-on
 
 // Backlight brightness curve (1..10) -> 8-bit LEDC duty; dim mode = 10% (26/255)
@@ -274,7 +277,7 @@ static void audioTask(void *) {
       static int16_t pre[AUDIO_CHUNK]; if (capLeft > 0) for (size_t i = 0; i < AUDIO_CHUNK; i++) pre[i] = buf[i * 2];
       speakerStage(buf, (int)AUDIO_CHUNK);
       if (capLeft > 0) { for (size_t i = 0; i < AUDIO_CHUNK && capLeft > 0; i++) { cap[capN * 2] = pre[i]; cap[capN * 2 + 1] = buf[i * 2]; capN = capN + 1; capLeft = capLeft - 1; } }
-      static int was = -1; int duty = (int)(syn::motorNow * MOTOR_FULL); if (duty != was && !motorBad) { was = duty; ledcWrite(MOTOR_PIN, duty); }
+      { static int was = -1; float f = syn::frontLev * ledScale; int d = (int)(f * f * 34 + .5f); if (d < 1) d = 1; int duty = ledDim ? (d < 2 ? d : 2) : d; if (duty != was) { was = duty; ledcWrite(LED_FRONT, duty); } }   // squared: the eye is not linear; steady power light never 0
     }
     if (AUDIO_OUT == OUT_AMP) {
       if (soundWant != soundOn) { if (soundWant) { i2s_channel_enable(txHandle); i2s_channel_enable(rxHandle); } else { i2s_channel_disable(rxHandle); i2s_channel_disable(txHandle); } soundOn = soundWant; }
@@ -337,7 +340,7 @@ static void audioBegin() {
       },
     };
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(txHandle, &stdCfg)); ESP_ERROR_CHECK(i2s_channel_init_std_mode(rxHandle, &stdCfg));
-    if (!motorBad) { ledcAttach(MOTOR_PIN, 20000, 8); ledcWrite(MOTOR_PIN, 0); }   // 20 kHz: above hearing
+    ledcAttach(LED_FRONT, 5000, 8); ledcWrite(LED_FRONT, 0); rgbLedWrite(LED_BACK, 0, 0, 0);
   }
 
   i2s_event_callbacks_t cbs = {};
@@ -434,6 +437,11 @@ static inline bool hwDmaOk() { return esp_ptr_dma_capable(hw_detail::fb[0].getBu
 static inline int hwPdmDrive() { return (int)hw_detail::pdmDrive; }
 
 static inline const int *hwProbe(int i) { return hw_detail::probe[i]; }
+static inline void hwLights(float scale, uint16_t col, float v, bool dim = false) {   // called from the main loop; the back LED only gets a message when something changed
+  hw_detail::ledScale = scale; hw_detail::ledDim = dim; static uint32_t was = 1; static uint32_t at = 0; if (millis() - at < 30) return; at = millis(); v = dim ? 0 : v * scale; v = v < 0 ? 0 : v > 1 ? 1 : v;
+  float k = v * v * 20; int r = (int)((col >> 11) / 31.0f * k + .5f), g = (int)((col >> 5 & 63) / 63.0f * k * .8f + .5f), b = (int)((col & 31) / 31.0f * k + .5f);   // at most 20 of 255: a glow, not a lamp, and it saves the battery
+  uint32_t now = r << 16 | g << 8 | b; if (now != was) { was = now; rgbLedWrite(hw_detail::LED_BACK, r, g, b); }
+}
 static inline void hwSound(bool on) { hw_detail::soundWant = on; }
 static inline bool hwSoundOn() { return hw_detail::soundOn; }
 static inline void hwCapStart() { using namespace hw_detail; if (!cap) cap = (int16_t *)ps_malloc(CAPMAX * 4); capN = 0; capLeft = CAPMAX; }

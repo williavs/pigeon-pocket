@@ -38,5 +38,6 @@ no coding tool? paste `AGENTS.md` and the file you want to change into any chat 
 
 ## what's in it
 
-esp32-s3 supermini, 1.14" st7789 screen, max98357a amp, inmp441 mic, 2 w speaker, six buttons, a lot of solder. pins are in `AGENTS.md`.
+esp32-s3 supermini, 1.14" st7789 screen, max98357a amp, inmp441 mic, 2 w speaker, six buttons, two leds, a lot of solder. pins are in `AGENTS.md`.
+lights: front (pin 3, plain led) stays steady dim when on and gets a bit brighter in tune or recording; back (pin 48, onboard rgb) gives one soft pulse on a press or beat in the app's colour, capped at 3 flashes a second on purpose (photosensitive epilepsy: do not loosen it).
 songs are public domain. the code is yours, do what you want with it (MIT).
