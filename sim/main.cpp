@@ -127,6 +127,7 @@ static void saveCanvasPNG(const GFXcanvas16 &c, const char *path, int scale = 3)
 
 static void stepAudioTick() {
   static int16_t discard[(SYNTH_RATE / 50) * 2];
+  simMicStep(SYNTH_RATE / 50);
   synthRender(discard, SYNTH_RATE / 50);
 }
 

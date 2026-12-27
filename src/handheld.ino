@@ -12,7 +12,7 @@
 
 static ScreenId screen = SCR_BOOT;
 static float uiTime = 0, screenTime = 0, idleTime = 0, slide = 0, wipe = 9;
-static int selGame = 0, volStep = 6, brightStep = 8, row = 0, abHold = 0, lastScore = 0, newRank = -1, initSlot = 0, holdT = 0;
+static int selGame = 0, volStep = 5, brightStep = 8, row = 0, abHold = 0, lastScore = 0, newRank = -1, initSlot = 0, holdT = 0;
 static bool qualifies = false, isDimmed = false, botOverride = false, wantLeave = false;
 static char initials[4] = "MAT";
 static ScoreTable curTable = {};
@@ -26,7 +26,9 @@ static void openStrings(float vel) { LiveKey k[6]; for (int i = 0; i < 6; i++) k
 static void startGame(int idx, uint32_t seed) {
   selGame = idx; stopTune(); damp(-1); liveKeys(nullptr); setTone(T_WOOD); rndSeed(seed ? seed : (++runSeed * 2654435761u)); GAMES[idx]->start(); abHold = 0; screen = SCR_PLAY; screenTime = 0; wantLeave = false;
 }
-static void doStart() { startGame(selGame, 0); }
+static int hintsLeft = 6;                             // the first few times something opens, say how to get out of it
+static float hintT = 9;
+static void doStart() { startGame(selGame, 0); if (hintsLeft > 0) { hintsLeft--; hintT = 0; hintsSave(hintsLeft); } }
 static void enterBoot() { screen = SCR_BOOT; screenTime = 0; holdT = 0; openStrings(.8f); }
 static void enterMenu() { stopTune(); wheels(0); damp(-1); liveKeys(nullptr); setTone(T_WOBBLE); screen = SCR_MENU; screenTime = 0; slide = 0; botOverride = false; loadTable(); }
 static void enterOver() { wheels(0); loadTable(); qualifies = scoresQualifies(curTable, lastScore); initSlot = 0; newRank = -1; screen = SCR_OVER; screenTime = 0; stopTune(); }
@@ -35,14 +37,14 @@ static void go(void (*f)()) { if (!pending) pending = f; }
 void leave() { wantLeave = true; }
 
 static void consoleInit() {
-  scoresInit(); settingsLoad(volStep, brightStep); synthInit(); synthSetMasterVol(volStep); hwSetBacklight(brightStep, false);
+  scoresInit(); settingsLoad(volStep, brightStep); hintsLeft = hintsLoad(); synthInit(); synthSetMasterVol(volStep); hwSetBacklight(brightStep, false);
   if (!old) old = (uint16_t *)hwBigAlloc(W * H * 2); if (old) memset(old, 0, W * H * 2);
   uiTime = idleTime = 0; isDimmed = botOverride = false; pending = nullptr; loadTable(); enterBoot(); wipe = -.25f;
 }
 
 static bool resting();
 static void consoleTick(const Input &in) {
-  uiTime += DT; screenTime += DT; if (wipe < 9) wipe += DT / .42f;
+  uiTime += DT; screenTime += DT; if (hintT < 9) hintT += DT; if (wipe < 9) wipe += DT / .42f;
   bool any = false, held = false; for (int i = 0; i < K_COUNT; i++) { any |= in.hit[i]; held |= in.held[i]; }
   if (any && resting()) { idleTime = 0; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); } return; }
   if (any || held) { idleTime = 0; if (isDimmed) { isDimmed = false; hwSetBacklight(brightStep, false); return; } }
@@ -55,6 +57,7 @@ static void consoleTick(const Input &in) {
     for (int s = 0; s < 6; s++) { float a = stringLevel(s); bAmp[s] = a > bAmp[s] ? a : bAmp[s] + (a - bAmp[s]) * .3f; bPh[s] += .9f + .21f * s; if (bPh[s] > 6.2831853f) bPh[s] -= 6.2831853f; }
     holdT = held ? holdT + 1 : 0; if (any) rumble(20, .5f); if (holdT == 35) { rumble(60, 1); go(enterMenu); }
   } else if (screen == SCR_MENU) {
+    sampler::flushSave();
     int d = in.hit[K_RIGHT] - in.hit[K_LEFT];
     if (d) { selGame = (selGame + NUM_GAMES + d) % NUM_GAMES; slide = d * W; static const uint8_t N[6] = { 52, 55, 59, 62, 64, 67 }; pluck(selGame % 6, N[selGame % 6], .55f); rumble(18, .5f); loadTable(); }
     else if (in.hit[K_A]) { rumble(45, 1); go(doStart); }
@@ -112,6 +115,7 @@ static void drawScreen(GFXcanvas16 &c) {
     }
   } else if (screen == SCR_PLAY || screen == SCR_PAUSE) {
     g->draw(c); if (abHold > 12) c.fillRect(0, 0, abHold * W / 40, 3, in[X_PAPER]);
+    if (screen == SCR_PLAY && hintT > .5f && hintT < 3.4f && strcmp(g->name, "read me")) label(c, 48, 2, "hold A+B to get out", INKS_EMBER[X_SPOT], INKS_EMBER[X_INK], 6);
     if (screen == SCR_PAUSE) { static const char *O[3] = { "keep going", "start over", "out" }; for (int i = 0; i < 3; i++) { bool on = i == row; int w = typeW(HEAD, O[i]) + 18; tape(c, 20 + i * 7, 24 + i * 29, w, 25, on ? in[X_SPOT] : in[X_WHITE], i); type(c, HEAD, 29 + i * 7, 44 + i * 29, O[i], in[X_INK]); } }
   } else if (screen == SCR_OVER) {
     print(c, A_SHEET, 0, 0, in); snprintf(b, sizeof b, "%d", lastScore); type(c, BIG, 14, 47, b, in[X_SPOT]); type(c, BIG, 12, 45, b, in[X_INK]); type(c, TYPE, 14, 62, g->name, in[X_K3]);
@@ -175,8 +179,8 @@ static void handleSerialLine(char *line) {
     else Serial.print("ERR game\n");
   } else if (!strcmp(line, "pins")) {
     for (int i = 0; i < 4; i++) Serial.printf("pin %d: pull-up %d mV, pull-down %d mV, driven %d mV\n", "\10\16\7\43"[i], hwProbe(i)[0], hwProbe(i)[1], hwProbe(i)[2]);
-  } else if (!strcmp(line, "factory")) {                    // wipe scores, chords, beats, pages: the way it should be on Christmas morning
-    scores_detail::prefs.clear(); Serial.print("OK factory, restarting\n"); delay(200); ESP.restart();
+  } else if (!strcmp(line, "factory")) {                    // wipe scores, chords, beats, pages, samples: the way it should be on Christmas morning
+    scores_detail::prefs.clear(); sampler::wipeStorage(); Serial.print("OK factory, restarting\n"); delay(200); ESP.restart();
   } else if (!strncmp(line, "tone ", 5)) {                 // tone 0 = off
     float hz = 0, am = 1000; sscanf(line + 5, "%f %f", &hz, &am); toneAmp = am > 6000 ? 6000 : am; toneHz = hz; Serial.printf("OK tone %.0f %.0f\n", hz, (double)toneAmp);
   } else if (!strcmp(line, "cap")) {                        // record 2 s of a strum + drum

@@ -4,6 +4,8 @@ the code for a handheld. one was made, by hand. this is everything that runs on 
 
 ![](docs/screens.png)
 
+how to work it: **[every app, every button](https://williavs.github.io/pigeon-pocket/how.html)**
+
 you can't break it. if something goes wrong, put the original back:
 **[williavs.github.io/pigeon-pocket](https://williavs.github.io/pigeon-pocket/)** (chrome or edge, plug it in, click the button)
 
@@ -21,6 +23,7 @@ the first time downloads a lot. after that it takes about half a minute. saved b
 | want to | open | look for |
 |---|---|---|
 | change what the pigeon says | `src/app_ask.h` | `SAID` |
+| record your own sounds | nothing. open `sampler` on it | |
 | write your own ready-made beat | `src/app_beats.h` | `P_BOOMBAP` |
 | change the colours | `art/press.py` | `SPOT` |
 | make your own app | copy `src/app_hello.h` | the whole file, it's 30 lines |

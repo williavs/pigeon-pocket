@@ -218,13 +218,28 @@ static inline int scoresInsert(const char *gameName, const char *initials, int p
 static inline void settingsLoad(int &vol, int &bright) {
   scoresInit();
 #ifndef SIM_BUILD
-  int v = scores_detail::prefs.getInt("loud", 6);
+  int v = scores_detail::prefs.getInt("loud", 5);
   int b = scores_detail::prefs.getInt("bri", 8);
-  vol = (v >= 0 && v <= 10) ? v : 6;
+  vol = (v >= 0 && v <= 10) ? v : 5;
   bright = (b >= 1 && b <= 10) ? b : 8;
 #else
   vol = scores_detail::simCache.vol;
   bright = scores_detail::simCache.bright;
+#endif
+}
+
+static inline int hintsLoad() {
+#ifndef SIM_BUILD
+  return scores_detail::prefs.getInt("hints", 6);
+#else
+  return 6;
+#endif
+}
+static inline void hintsSave(int n) {
+#ifndef SIM_BUILD
+  scores_detail::prefs.putInt("hints", n);
+#else
+  (void)n;
 #endif
 }
 

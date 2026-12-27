@@ -44,10 +44,15 @@ void liveKeys(const LiveKey *map6);         // copied; nullptr = off
 void liveShape(int i, const uint8_t *midi6); // chord i (0..3) for the strums
 int liveChord();                            // which one is held now
 float bandLevel(int s);                     // like stringLevel, for the backing guitar
-// The microphone (INMP441). 12 kHz mono, always the newest samples.
+// The microphone (INMP441). 12 kHz mono, always the newest samples; plus 24 kHz capture into caller buffer (PSRAM).
 void micOn(bool on);
 bool micSeen();                             // has it ever sent anything but zeros
 bool micLatest(int16_t *out, int n);        // the last n samples (n <= 4096); false = not enough yet
+void micRecStart(int16_t *dst, uint32_t maxSamples);   // arm 24 kHz mono int16 capture (never allocates)
+uint32_t micRecStop();                      // disarm capture and return samples captured
+uint32_t micRecCount();                     // samples captured so far
+float micRecLevel();                        // 0..1 recent peak while recording
+void audioMute(bool on);                    // mute board's own sound while recording; restore after
 void leave();                               // an app that owns A+B calls this to go back to the menu
 
 struct Game {

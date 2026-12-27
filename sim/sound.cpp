@@ -4,6 +4,7 @@
 #include <vector>
 #include <string>
 #include "../src/synth.h"
+#include "../src/hw.h"
 void leave() {}
 #include "../src/app_beats.h"
 static std::vector<int16_t> buf;

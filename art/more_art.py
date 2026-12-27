@@ -72,6 +72,31 @@ def poster_tuner():                                   # the head of a guitar, on
     st = g("".join(f'<path d="M{sd*8.6} {py} L{(-5 + 2*j)} 37 L{(-5 + 2*j)} 120" stroke="#fff" stroke-width=".9" fill="none"/>' for j, (sd, py) in enumerate([P[2], P[1], P[0], P[3], P[4], P[5]]))); img = img * (1 - st[..., None]) + WH * st[..., None]
     nut = g('<rect x="-9.6" y="36" width="19.2" height="3" fill="#fff"/>'); img = img * (1 - nut[..., None]) + WH * nut[..., None]; a = g('<path d="M38 -22 C48 -16 48 -4 38 2 M38 2 L44.5 1 M38 2 L40.6 -4.6" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/>'); img = ink(img, a, INK)
     paste(img, title("tuner", 320, 53, turn=4), 60 * S, 28 * S, .5); return img
+def poster_sampler():                                 # cut-paper waveform taped down + red-ink rec dot
+    y, x = np.mgrid[0:BH, 0:BW]; img = paper((BH, BW), 79, dirt=.07); r = np.random.default_rng(19)
+    img = ink(img, halftone(np.clip(.55 - np.hypot(x - 1020, y - 540) / 860, 0, 1), 24, 30, .35), E, strength=.6)
+    # dark halftone strip behind waveform
+    strip_m = ((y > 395) & (y < 715) & (x > 55) & (x < 1385)).astype(float)
+    strip_m *= torn(BH, BW, 83, 18)
+    img = ink(img, halftone(strip_m * .85, 16, 45, .4), INK, strength=.9)
+    # cut-paper waveform silhouette across the strip
+    xs = np.arange(BW)
+    env = np.exp(-((xs - 340) / 140) ** 2) * 115 + np.exp(-((xs - 680) / 190) ** 2) * 130 + np.exp(-((xs - 1060) / 150) ** 2) * 105 + 14
+    jag = np.abs(np.sin(xs * .045) * .55 + np.sin(xs * .113 + 1.1) * .35 + np.sin(xs * .23 + .4) * .20)
+    hh = np.clip(env * (.32 + .68 * jag), 6, 138)
+    wf = ((np.abs(y - 555) < hh[None, :]) & (x > 95) & (x < 1345)).astype(float)
+    wf_sh = nd.shift(wf, (14, 16), order=1)
+    img = ink(img, wf_sh, E, strength=.95)
+    img = img * (1 - wf[..., None]) + WHITE_ * wf[..., None]
+    wf_e = np.clip(nd.binary_dilation(wf > .5, iterations=6).astype(float) - wf, 0, 1)
+    img = ink(img, wf_e, INK)
+    # red-ink rec badge in top right
+    rec_d = np.clip((48 - np.hypot(x - 1235, y - 185)) / 4, 0, 1)
+    img = ink(img, toner(rec_d, 11, .06), E, 6, 4)
+    paste(img, title("sampler", 280, 61, turn=-3), 88 * S, 26 * S, .5); return img
+def poster_readme():                                  # a hand that means it
+    y, x = np.mgrid[0:BH, 0:BW]; img = paper((BH, BW), 91, dirt=.07); an = np.arctan2(y - 560, x - 360); img = ink(img, halftone(np.clip(.62 - np.hypot(x - 360, y - 560) / 1700, 0, 1) * (np.sin(an * 18) > 0), 22, 30, .35), M, strength=.9)
+    paste(img, up(hand(), 3.0), 1010, 560, .4); paste(img, title("read me", 330, 67, turn=-3), 100 * S, 30 * S, .5); return img
 if __name__ == "__main__":
     def show(parts, w, h, n, z=4, bgc=INK * .7 + PAPER * .3):
         img = np.ones((h * S, w * S, 3)) * bgc; X = Y = 2 * S; rh = 0

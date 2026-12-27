@@ -29,7 +29,7 @@ static void draw(GFXcanvas16 &c) {
   }
   char s[48];
   if (last >= 0) label(c, 6, 116, WIRES[last].say, in[X_SPOT], in[X_INK], last);
-  else { static const char *L[] = { "every joint soldered by hand", "one chip, no computer behind it", "4 x 6 cm of holes", "sound leaves on 7, 14 and 35", "no. 1 of 1" }; label(c, 6, 116, L[(int)(t / 3.2f) % 5], in[X_WHITE], in[X_INK], (int)(t / 3.2f)); }
+  else { static const char *L[] = { "every joint soldered by hand", "one chip, no computer behind it", "4 x 6 cm of holes", "sound leaves on 7, 14 and 35", "it hears through pin 6", "no. 1 of 1" }; label(c, 6, 116, L[(int)(t / 3.2f) % 6], in[X_WHITE], in[X_INK], (int)(t / 3.2f)); }
   (void)s;
 }
 static bool over() { return false; } static int score() { return 0; } static Input bot() { Input i = {}; int k = (int)(t * 1.2f) % 6; i.held[k] = fmodf(t * 1.2f, 1) < .4f; i.hit[k] = i.held[k] && on[k] < .9f; return i; }

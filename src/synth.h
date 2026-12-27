@@ -23,12 +23,22 @@ static constexpr int LATENCY_FRAMES = 0;
 #endif
 static constexpr int SYNTH_RATE = 48000, SYNTH_PEAK = 9000, CHUNK = 96;
 
+struct UserSmp {
+  const int16_t *pcm;
+  uint32_t len, start, end;
+  bool reverse, ring;
+};
+
 namespace syn {
-enum { E_PLUCK, E_BAND, E_DAMP, E_DRUM, E_SFX, E_BUZZ, E_SMP };
+enum { E_PLUCK, E_BAND, E_DAMP, E_DRUM, E_SFX, E_BUZZ, E_SMP, E_USMP };
 struct Ev { uint32_t at; uint8_t kind, s; float midi, vel; };
+struct UBox { UserSmp u; uint8_t tag; };
 static Ev evs[96]; static int nev;                                    // the box, unsorted (guarded)
+static UBox ubox[64]; static uint8_t uboxW;
+static volatile uint8_t stopTagMask;
 static volatile uint32_t now;                                         // samples rendered
 static volatile float master = .355f; static float masterCur = 0;
+static volatile bool recMute = false;
 static volatile uint8_t toneSel = T_WOOD;
 static LiveKey live[6]; static volatile bool liveOn; static uint8_t shape[4][6]; static volatile int shapeNow;
 struct Heard { uint32_t at; uint8_t s; float midi, vel; };            // what the player played and when: for the loop recorder
@@ -64,25 +74,17 @@ static AUDIO_RAM void drums(float *o, int off, int nf) {
   }
 }
 
-// ---- baked 24 kHz one-shots: 10 voices, linear interpolation, per-voice pitch & gain, choke group ----
+// ---- baked & user 24 kHz one-shots: 10 voices, linear interpolation, pitch/gain, choke, crop, reverse, ring-mod ----
 struct SmpVoice {
   const int16_t *pcm;
-  uint32_t len, born;
-  float pos, step, gain, fade;
-  uint8_t choke, off, chokeAt;
-  bool on, choking;
+  uint32_t len, start, end, born;
+  float pos, step, gain, fade, ringPh;
+  uint8_t choke, off, chokeAt, tag, ramp;
+  bool on, choking, reverse, ring;
 };
 static SmpVoice sv[10];
 static uint32_t smpSeq;
-static void smpOn(int id, float gain, float semi, int off) {
-  if (id < 0 || id >= SMP_COUNT) return;
-  const SmpInfo &info = SMP_INFO[id];
-  if (info.len < 2) return;
-  if (gain < 0.0f) gain = 0.0f; else if (gain > 1.5f) gain = 1.5f;
-  if (semi < -24.0f) semi = -24.0f; else if (semi > 36.0f) semi = 36.0f;
-  if (info.choke) {
-    for (int i = 0; i < 10; i++) if (sv[i].on && sv[i].choke == info.choke && !sv[i].choking) { sv[i].choking = true; sv[i].fade = 1.0f; sv[i].chokeAt = (uint8_t)off; }
-  }
+static int allocSmpSlot() {
   int slot = -1;
   for (int i = 0; i < 10; i++) if (!sv[i].on) { slot = i; break; }
   if (slot < 0) {
@@ -92,15 +94,42 @@ static void smpOn(int id, float gain, float semi, int off) {
     slot = 0;
     for (int i = 1; i < 10; i++) if ((int32_t)(sv[i].born - sv[slot].born) < 0) slot = i;
   }
-  sv[slot] = { KIT_PCM + info.off, info.len, ++smpSeq, 0.0f, ((float)SMP_RATE / SYNTH_RATE) * powf(2.0f, semi / 12.0f), gain, 1.0f, info.choke, (uint8_t)off, 0, true, false };
+  return slot;
+}
+static void smpOn(int id, float gain, float semi, int off) {
+  if (id < 0 || id >= SMP_COUNT) return;
+  const SmpInfo &info = SMP_INFO[id];
+  if (info.len < 2) return;
+  if (gain < 0.0f) gain = 0.0f; else if (gain > 1.5f) gain = 1.5f;
+  if (semi < -24.0f) semi = -24.0f; else if (semi > 36.0f) semi = 36.0f;
+  if (info.choke) {
+    for (int i = 0; i < 10; i++) if (sv[i].on && sv[i].choke == info.choke && !sv[i].choking) { sv[i].choking = true; sv[i].fade = 1.0f; sv[i].chokeAt = (uint8_t)off; }
+  }
+  int slot = allocSmpSlot();
+  sv[slot] = { KIT_PCM + info.off, info.len, 0u, info.len, ++smpSeq, 0.0f, ((float)SMP_RATE / SYNTH_RATE) * powf(2.0f, semi / 12.0f), gain, 1.0f, 0.0f, info.choke, (uint8_t)off, 0, 0, 16, true, false, false, false };
+}
+static void smpUserOn(const UBox &ub, float gain, float semi, int off) {
+  if (!ub.u.pcm || ub.u.len < 2) return;
+  uint32_t st = ub.u.start < ub.u.len ? ub.u.start : 0;
+  uint32_t en = (ub.u.end > st && ub.u.end <= ub.u.len) ? ub.u.end : ub.u.len;
+  if (en - st < 2) return;
+  if (gain < 0.0f) gain = 0.0f; else if (gain > 1.5f) gain = 1.5f;
+  if (semi < -24.0f) semi = -24.0f; else if (semi > 36.0f) semi = 36.0f;
+  int slot = allocSmpSlot();
+  float step = ((float)SMP_RATE / SYNTH_RATE) * powf(2.0f, semi / 12.0f);
+  float pos = ub.u.reverse ? (float)(en - 1) : (float)st;
+  bool cropped = (st > 0 || en < ub.u.len);
+  sv[slot] = { ub.u.pcm, ub.u.len, st, en, ++smpSeq, pos, step, gain, 1.0f, 0.0f, 0, (uint8_t)off, 0, ub.tag, (uint8_t)(cropped ? 0 : 16), true, false, ub.u.reverse, ub.u.ring };
 }
 static AUDIO_RAM void samples(float *o, int nf) {
+  static constexpr float RING_INC = 190.0f / (float)SYNTH_RATE;
   for (int i = 0; i < 10; i++) {
     SmpVoice &v = sv[i]; if (!v.on) continue;
     int f0 = v.off; v.off = 0;
     float pos = v.pos, step = v.step, g = v.gain * (1.0f / 32768.0f);
-    const int16_t *pcm = v.pcm; uint32_t last = v.len - 1;
-    if (!v.choking) {
+    const int16_t *pcm = v.pcm;
+    uint32_t first = v.start, last = v.end - 1;
+    if (!v.choking && !v.reverse && !v.ring && v.ramp >= 16 && v.end == v.len) {
       for (int f = f0; f < nf; f++) {
         uint32_t idx = (uint32_t)pos;
         if (idx >= last) { if (idx == last) o[f] += pcm[last] * g; v.on = false; break; }
@@ -108,7 +137,7 @@ static AUDIO_RAM void samples(float *o, int nf) {
         o[f] += (pcm[idx] + frac * (pcm[idx + 1] - pcm[idx])) * g;
         pos += step;
       }
-    } else {
+    } else if (v.choking) {
       float fade = v.fade; int ca = v.chokeAt; v.chokeAt = 0;
       for (int f = f0; f < nf; f++) {
         uint32_t idx = (uint32_t)pos;
@@ -119,6 +148,48 @@ static AUDIO_RAM void samples(float *o, int nf) {
         if (f >= ca) fade -= 1.0f / 64.0f;
       }
       v.fade = fade;
+    } else {
+      float rph = v.ringPh;
+      uint8_t ramp = v.ramp;
+      bool rev = v.reverse, ring = v.ring;
+      bool cropEnd = rev ? (first > 0) : (v.end < v.len);
+      float tailSpan = step * 16.0f;
+      for (int f = f0; f < nf; f++) {
+        float y;
+        if (!rev) {
+          uint32_t idx = (uint32_t)pos;
+          if (idx >= last) {
+            if (idx == last && !cropEnd) o[f] += pcm[last] * g;
+            v.on = false; break;
+          }
+          float frac = pos - (float)idx;
+          y = pcm[idx] + frac * (pcm[idx + 1] - pcm[idx]);
+          if (cropEnd) {
+            float rem = (float)last - pos;
+            if (rem < tailSpan) y *= rem / tailSpan;
+          }
+          pos += step;
+        } else {
+          if (pos < (float)first) { v.on = false; break; }
+          uint32_t idx = (uint32_t)pos;
+          if (idx >= last) y = (float)pcm[last];
+          else { float frac = pos - (float)idx; y = pcm[idx] + frac * (pcm[idx + 1] - pcm[idx]); }
+          if (cropEnd) {
+            float rem = pos - (float)first;
+            if (rem < tailSpan) y *= rem / tailSpan;
+          }
+          pos -= step;
+        }
+        if (ramp < 16) { y *= (float)ramp * (1.0f / 16.0f); ramp++; }
+        if (ring) {
+          rph += RING_INC; if (rph >= 1.0f) rph -= 1.0f;
+          float car = rph < 0.5f ? 16.0f * rph * (0.5f - rph) : -16.0f * (rph - 0.5f) * (1.0f - rph);
+          y *= car;
+        }
+        o[f] += y * g;
+      }
+      v.ringPh = rph;
+      v.ramp = ramp;
     }
     v.pos = pos;
   }
@@ -250,6 +321,65 @@ void band(int s, float midi, float vel, float d)  { if (s >= 0 && s < 6) syn::pu
 void damp(int s) { syn::push(syn::E_DAMP, s < 0 ? 255 : s, 0, 0, 0); }
 void drum(Drum d, float vel, float delay) { syn::push(syn::E_DRUM, d, 0, vel, delay); }
 void smp(int id, float gain, float semitones, uint32_t atFrame) { if (id >= 0 && id < SMP_COUNT) syn::pushAt(atFrame, syn::E_SMP, id, semitones, gain); }
+void smpUser(const UserSmp &u, float gain, float semitones, uint32_t atFrame, uint8_t tag = 0) {
+  if (!u.pcm || u.len < 2) return;
+  SYNTH_LOCK();
+  if (syn::nev < 96) {
+    uint8_t idx = syn::uboxW++ & 63;
+    syn::ubox[idx] = { u, tag };
+    syn::evs[syn::nev] = { atFrame, syn::E_USMP, idx, semitones, gain };
+    syn::nev = syn::nev + 1;
+  }
+  SYNTH_UNLOCK();
+}
+void smpStopTag(uint8_t tag) {
+  uint8_t mask = tag ? (uint8_t)(1u << (tag & 7)) : (uint8_t)0xFEu;
+  SYNTH_LOCK();
+  for (int i = 0; i < syn::nev;) {
+    if (syn::evs[i].kind == syn::E_USMP && (!tag || syn::ubox[syn::evs[i].s & 63].tag == tag)) {
+      for (int k = i + 1; k < syn::nev; k++) syn::evs[k - 1] = syn::evs[k];
+      syn::nev = syn::nev - 1;
+    } else i++;
+  }
+  syn::stopTagMask = (uint8_t)(syn::stopTagMask | mask);
+#ifdef SIM_BUILD
+  for (int i = 0; i < 10; i++) if (syn::sv[i].on && ((mask >> (syn::sv[i].tag & 7)) & 1u)) syn::sv[i].on = false;
+  syn::stopTagMask = (uint8_t)(syn::stopTagMask & ~mask);
+#endif
+  SYNTH_UNLOCK();
+#ifndef SIM_BUILD
+  uint32_t t0 = millis();
+  while ((syn::stopTagMask & mask) && (millis() - t0) < 12) delay(1);
+#endif
+}
+float smpPlayhead(uint8_t tag) {
+  float out = -1.0f;
+  uint32_t best = 0;
+  SYNTH_LOCK();
+  for (int i = 0; i < 10; i++) {
+    const syn::SmpVoice &v = syn::sv[i];
+    if (v.on && v.tag == tag && v.len > 1 && (out < 0.0f || (int32_t)(v.born - best) > 0)) {
+      best = v.born;
+      float p = v.pos / (float)(v.len - 1);
+      out = p < 0.0f ? 0.0f : p > 1.0f ? 1.0f : p;
+    }
+  }
+  SYNTH_UNLOCK();
+  return out;
+}
+void audioMute(bool on) { syn::recMute = on; }
+bool synthBusy() {
+  SYNTH_LOCK();
+  bool busy = syn::nev > 0 || syn::tOn || syn::sOn;
+  for (int i = 0; !busy && i < 10; i++) if (syn::sv[i].on) busy = true;
+  SYNTH_UNLOCK();
+  if (busy) return true;
+  for (int d = 0; d < 4; d++) if (syn::hit[d].on) return true;
+  for (int i = 0; i < 2; i++) if (syn::fx[i].on) return true;
+  if (syn::wheelLev > 0.002f) return true;
+  for (int s = 0; s < 6; s++) if (stringLevel(s) > 0.015f || bandLevel(s) > 0.015f) return true;
+  return false;
+}
 void sfx(Sfx s, float pitch) { if (s >= 0 && s < SFX_COUNT) syn::push(syn::E_SFX, s, pitch < .25f ? .25f : pitch > 4 ? 4 : pitch, 1, 0); }
 void rumble(int ms, float v, float delay) { syn::push(syn::E_BUZZ, 0, ms, v, delay); }
 void wheels(float level, float pitch) { syn::wheelLev = level; syn::wheelPitch = pitch; }
@@ -303,6 +433,11 @@ AUDIO_RAM void synthRender(int16_t *out, int frames) {
     // take what is due, oldest first
     Ev due[32]; int nd = 0;
     SYNTH_LOCK();
+    uint8_t sm = stopTagMask;
+    if (sm) {
+      for (int i = 0; i < 10; i++) if (sv[i].on && ((sm >> (sv[i].tag & 7)) & 1u)) sv[i].on = false;
+      stopTagMask = 0;
+    }
     for (int i = 0; i < nev && nd < 32;) if ((int32_t)(evs[i].at - end) < 0) { due[nd++] = evs[i]; for (int k = i + 1; k < nev; k++) evs[k - 1] = evs[k]; nev = nev - 1; } else i++;
     uint8_t c = cmd; cmd = 0; const Tune *ct = cTune; float cv = cVol, cs = cSpeed;
     SYNTH_UNLOCK();
@@ -315,6 +450,7 @@ AUDIO_RAM void synthRender(int16_t *out, int frames) {
       else if (e.kind == E_DRUM) { drumOn(e.s, e.vel); dOff = off; }        // ponytail: drums landing in one 2 ms chunk share an offset
       else if (e.kind == E_BUZZ) buzzOn((int)e.midi, e.vel);
       else if (e.kind == E_SMP) smpOn(e.s, e.vel, e.midi, off);
+      else if (e.kind == E_USMP) smpUserOn(ubox[e.s & 63], e.vel, e.midi, off);
       else { Patch p = PATCH[e.s]; p.f0 *= e.midi; p.f1 *= e.midi; fx[fxNext] = { true, p, 0, 0, 0 }; fxNext ^= 1; fOff = off; }
     }
     if (c == 2) { tOn = tFin = false; for (int s = 6; s < 12; s++) strings::str[s].mute = true; }
@@ -327,9 +463,11 @@ AUDIO_RAM void synthRender(int16_t *out, int frames) {
     roomStage(l, r, nf, toneSel == T_WOBBLE ? .16f : .07f);
     for (int f = 0; f < nf; f++) raw[f] = 0;
     drums(raw, dOff, nf); samples(raw, nf); effects(raw, fOff, nf); wheelsStage(raw, nf); buzzStep(nf);
-    float m = master;
+    float m = recMute ? 0.0f : master;
     for (int f = 0; f < nf; f++) {
-      masterCur += (m - masterCur) * .002f; float g = 7400 * masterCur;
+      if (recMute) { masterCur -= 1.0f / 64.0f; if (masterCur < 0.0f) masterCur = 0.0f; }
+      else masterCur += (m - masterCur) * .002f;
+      float g = 7400 * masterCur;
       out[(done + f) * 2] = (int16_t)limit((l[f] + raw[f]) * g); out[(done + f) * 2 + 1] = (int16_t)limit((r[f] + raw[f]) * g);
     }
     done += nf; now = end;

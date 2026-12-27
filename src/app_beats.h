@@ -1,12 +1,14 @@
-// beats v2: 14 rows (10 kit sounds + bass + keys + kept guitar chords + pigeon coo), 16 steps, 8 pages, song chain,
-// 3 kits, 12 idiomatic beats, per-row mute, 1-level undo, finger drums with live recording, validated NVS persistence.
+// beats v2: 20 rows (10 kit sounds + bass + keys + kept guitar chords + pigeon coo + 6 sampler pads), 16 steps, 8 pages,
+// song chain, 3 kits, 12 idiomatic beats, per-row mute, 1-level undo, finger drums with live recording, validated NVS persistence.
 #pragma once
 #include "app_chords.h"
+#include "app_sampler.h"
 
 namespace beats {
 
 enum {
-  ROWS_ = 14,
+  ROWS_V1 = 14,
+  ROWS_ = 20,
   STEPS_ = 16,
   PAGES_ = 8,
   VIS_ROWS = 6,
@@ -24,9 +26,32 @@ enum {
   ROW_HAT = 4, ROW_OHAT = 5, ROW_LTOM = 6, ROW_HTOM = 7,
   ROW_SHAKE = 8, ROW_BELL = 9,
   ROW_BASS = 10, ROW_KEYS = 11, ROW_CHORD = 12, ROW_COO = 13,
+  ROW_PAD0 = 14, ROW_PAD1 = 15, ROW_PAD2 = 16, ROW_PAD3 = 17, ROW_PAD4 = 18, ROW_PAD5 = 19,
 };
 
 enum { ST_OFF = 0, ST_ON = 1, ST_LOUD = 2, ST_ROLL = 3 };
+
+struct PageV1 {
+  uint32_t step[ROWS_V1];
+  uint8_t note[2][8];
+};
+
+struct BlobV1 {
+  uint32_t magic;
+  uint16_t ver;
+  uint16_t mute;          // 14-bit mute mask
+  uint8_t bpm;
+  uint8_t swing;
+  uint8_t kit;
+  uint8_t pgCur;
+  uint8_t songOn;
+  uint8_t chainLen;
+  uint8_t beatIdx;
+  uint8_t pad;
+  uint8_t chain[MAX_CHAIN];
+  PageV1 pg[PAGES_];
+  uint32_t crc;
+};
 
 struct Page {
   uint32_t step[ROWS_];   // 2 bits per step (step i at bits 2*i..2*i+1)
@@ -36,7 +61,8 @@ struct Page {
 struct Blob {
   uint32_t magic;
   uint16_t ver;
-  uint16_t mute;          // 14-bit mute mask
+  uint16_t pad2;
+  uint32_t mute;          // 20-bit mute mask
   uint8_t bpm;            // 50..200
   uint8_t swing;          // 0..3
   uint8_t kit;            // 0..2
@@ -53,10 +79,12 @@ struct Blob {
 static_assert(sizeof(Blob) <= 1900, "beats2 NVS blob exceeds 1900 bytes");
 
 static constexpr uint32_t BLOB_MAGIC = 0x42543256u; // "BT2V"
-static constexpr uint16_t BLOB_VER = 1;
+static constexpr uint16_t BLOB_VER_V1 = 1;
+static constexpr uint16_t BLOB_VER = 2;
 
 static const char *const ROW_NAME[ROWS_] = {
-  "kick", "snare", "clap", "rim", "hat", "open", "ltom", "htom", "shake", "bell", "bass", "keys", "chord", "coo"
+  "kick", "snare", "clap", "rim", "hat", "open", "ltom", "htom", "shake", "bell", "bass", "keys", "chord", "coo",
+  "pad 1", "pad 2", "pad 3", "pad 4", "pad 5", "pad 6"
 };
 static const char *const KIT_NAME[KIT_COUNT] = { "garage", "808", "street" };
 static const char *const SHEET_LABEL[SHEET_ITEMS] = {
@@ -380,7 +408,23 @@ static void applyPreset(int idx) {
   chainPos = 0;
 }
 
-// ---- validated NVS persistence ("beats2") ----
+// ---- validated NVS persistence ("beats2"), with v1 -> v2 migration ----
+static bool validBlobV1(const BlobV1 &q) {
+  if (q.magic != BLOB_MAGIC || q.ver != BLOB_VER_V1) return false;
+  if (scores_detail::fnv1a(&q, offsetof(BlobV1, crc)) != q.crc) return false;
+  if (q.bpm < 50 || q.bpm > 200) return false;
+  if (q.swing > 3 || q.kit >= KIT_COUNT || q.pgCur >= PAGES_) return false;
+  if (q.songOn > 1 || q.chainLen > MAX_CHAIN || q.beatIdx >= NUM_BEATS) return false;
+  if ((q.mute & ~((1u << ROWS_V1) - 1u)) != 0) return false;
+  for (int i = 0; i < MAX_CHAIN; i++) if (q.chain[i] >= PAGES_) return false;
+  for (int p = 0; p < PAGES_; p++) {
+    for (int k = 0; k < 2; k++) {
+      for (int j = 0; j < 8; j++) if (q.pg[p].note[k][j] & 0x88u) return false;
+    }
+  }
+  return true;
+}
+
 static bool validBlob(const Blob &q) {
   if (q.magic != BLOB_MAGIC || q.ver != BLOB_VER) return false;
   if (scores_detail::fnv1a(&q, offsetof(Blob, crc)) != q.crc) return false;
@@ -397,19 +441,62 @@ static bool validBlob(const Blob &q) {
   return true;
 }
 
+static bool decodeBlob(const void *raw, size_t n, Blob &out, bool &migrated) {
+  migrated = false;
+  if (!raw) return false;
+  if (n == sizeof(Blob)) {
+    Blob q;
+    memcpy(&q, raw, sizeof(Blob));
+    if (validBlob(q)) { out = q; return true; }
+    return false;
+  }
+  if (n == sizeof(BlobV1)) {
+    BlobV1 q1;
+    memcpy(&q1, raw, sizeof(BlobV1));
+    if (!validBlobV1(q1)) return false;
+    memset(&out, 0, sizeof(Blob));
+    out.magic = BLOB_MAGIC;
+    out.ver = BLOB_VER;
+    out.mute = q1.mute;
+    out.bpm = q1.bpm;
+    out.swing = q1.swing;
+    out.kit = q1.kit;
+    out.pgCur = q1.pgCur;
+    out.songOn = q1.songOn;
+    out.chainLen = q1.chainLen;
+    out.beatIdx = q1.beatIdx;
+    memcpy(out.chain, q1.chain, MAX_CHAIN);
+    for (int p = 0; p < PAGES_; p++) {
+      for (int r = 0; r < ROWS_V1; r++) out.pg[p].step[r] = q1.pg[p].step[r];
+      memcpy(out.pg[p].note, q1.pg[p].note, sizeof(out.pg[p].note));
+    }
+    out.crc = scores_detail::fnv1a(&out, offsetof(Blob, crc));
+    migrated = true;
+    return true;
+  }
+  return false;
+}
+
 static void load() {
   if (loaded) return;
   loaded = true;
   applyPreset(0);
+  dirty = false;
 #ifndef SIM_BUILD
   scoresInit();
-  if (scores_detail::prefs.getBytesLength("beats2") == sizeof(Blob)) {
+  size_t blen = scores_detail::prefs.getBytesLength("beats2");
+  if (blen == sizeof(Blob)) {
     Blob q;
     scores_detail::prefs.getBytes("beats2", &q, sizeof(Blob));
-    if (validBlob(q)) s = q;
+    bool mig = false;
+    if (decodeBlob(&q, sizeof(Blob), s, mig)) dirty = mig;
+  } else if (blen == sizeof(BlobV1)) {
+    BlobV1 q1;
+    scores_detail::prefs.getBytes("beats2", &q1, sizeof(BlobV1));
+    bool mig = false;
+    if (decodeBlob(&q1, sizeof(BlobV1), s, mig)) dirty = mig;
   }
 #endif
-  dirty = false;
 }
 
 static void save() {
@@ -448,7 +535,8 @@ static void noteLabel(int row, int deg, const lib::Pick &ch, char *out, size_t n
 
 static float rowGain(int r, int st) {
   static const float BASE[ROWS_] = {
-    .95f, .86f, .78f, .62f, .52f, .56f, .80f, .76f, .46f, .60f, .84f, .62f, .58f, .70f
+    .95f, .86f, .78f, .62f, .52f, .56f, .80f, .76f, .46f, .60f, .84f, .62f, .58f, .70f,
+    .84f, .84f, .84f, .84f, .84f, .84f
   };
   float g = BASE[r];
   if (st == ST_LOUD) g *= 1.24f;
@@ -479,6 +567,8 @@ static void fireOnce(int r, uint32_t at, int st, int deg, bool upStrum) {
     strum(syn::E_PLUCK, m, upStrum, g, at);
   } else if (r == ROW_COO) {
     smp(SMP_COO, g, 0.0f, at);
+  } else if (r >= ROW_PAD0 && r < ROW_PAD0 + sampler::PADS) {
+    sampler::playPad(r - ROW_PAD0, g, at);
   }
 }
 
@@ -596,6 +686,7 @@ static void closeSheet() {
 
 static void begin() {
   load();
+  sampler::load();
   t = 0;
   cx = cy = scrollTarget = sheetRow = sheetScroll = 0;
   scrollY = 0;
@@ -705,7 +796,7 @@ static void tickSheet(const Input &in) {
         break;
       case 6: // row mute
         snapshot();
-        s.mute ^= (uint16_t)(1u << cy);
+        s.mute ^= (uint32_t)(1u << cy);
         dirty = true;
         drum(D_TICK, .4f);
         break;
@@ -936,15 +1027,17 @@ static void drawGrid(GFXcanvas16 &c, Inks in) {
   // Playhead halftone column
   if (h >= 0) shade(c, X0 + h * SX - 6, GTOP, SX, GBOT - GTOP, in[X_SPOT], .55f);
 
-  // Visible scrolling rows (6 rows visible out of 14)
+  // Visible scrolling rows (6 rows visible out of 20)
   for (int r = 0; r < ROWS_; r++) {
     int y = Y0 + (int)lroundf(((float)r - scrollY) * (float)SY);
     if (y < GTOP + 5 || y > GBOT - 6) continue;
     bool isCur = (r == cy);
     bool muted = ((s.mute >> r) & 1u) != 0;
-    uint16_t nameCol = muted ? in[X_K4] : in[isCur ? X_INK : X_K3];
+    bool emptyPad = (r >= ROW_PAD0 && !sampler::padFilled(r - ROW_PAD0));
+    bool dim = muted || emptyPad;
+    uint16_t nameCol = dim ? in[X_K4] : in[isCur ? X_INK : X_K3];
     type(c, TYPE, 4, y + 4, ROW_NAME[r], nameCol);
-    if (muted) {
+    if (dim) {
       int nw = typeW(TYPE, ROW_NAME[r]);
       c.drawFastHLine(3, y, nw + 3, in[X_SPOT]);
       c.drawFastHLine(3, y + 1, nw + 3, in[X_INK]);
@@ -954,7 +1047,7 @@ static void drawGrid(GFXcanvas16 &c, Inks in) {
     for (int i = 0; i < STEPS_; i++) {
       int x = X0 + i * SX;
       int st = getStep(p, r, i);
-      bool hitNow = (st != ST_OFF) && (i == h) && !muted;
+      bool hitNow = (st != ST_OFF) && (i == h) && !dim;
       if (st != ST_OFF) {
         int dy = 0;
         if (isNote) {
@@ -962,8 +1055,8 @@ static void drawGrid(GFXcanvas16 &c, Inks in) {
           dy = 5 - (deg * 10 + 3) / 7;  // degree 0 = +5 (low), degree 7 = -5 (high)
         }
         int yy = y + dy;
-        uint16_t mainCol = muted ? in[X_K4] : in[X_INK];
-        uint16_t spotCol = muted ? in[X_K5] : in[X_SPOT];
+        uint16_t mainCol = dim ? in[X_K4] : in[X_INK];
+        uint16_t spotCol = dim ? in[X_K5] : in[X_SPOT];
         if (st == ST_ROLL) {
           // Two small dots side-by-side
           int rr = hitNow ? 3 : 2;
@@ -1084,7 +1177,11 @@ static void drawSheet(GFXcanvas16 &c, Inks in) {
       case 3: snprintf(val, sizeof val, "%d bpm", s.bpm); break;
       case 4: snprintf(val, sizeof val, "%d", s.swing); break;
       case 5: snprintf(val, sizeof val, "%s", KIT_NAME[s.kit]); break;
-      case 6: snprintf(val, sizeof val, "%s %s", ROW_NAME[cy], ((s.mute >> cy) & 1u) ? "muted" : "on"); break;
+      case 6: {
+        bool ep = (cy >= ROW_PAD0 && !sampler::padFilled(cy - ROW_PAD0));
+        snprintf(val, sizeof val, "%s %s", ROW_NAME[cy], ((s.mute >> cy) & 1u) ? "muted" : ep ? "empty" : "on");
+        break;
+      }
       case 7: snprintf(val, sizeof val, "A"); break;
       case 8: snprintf(val, sizeof val, "%s", hasUndo ? "A" : "none"); break;
       case 9: snprintf(val, sizeof val, "A"); break;

@@ -12,8 +12,39 @@ static const int AUDIO_OUT = OUT_AMP;       // speaker on the MAX98357A + motor 
 static inline void hwSetBacklight(int /*bright1to10*/, bool /*dimmed*/) {}
 static inline void *hwBigAlloc(size_t n) { return calloc(1, n); }
 static float simMicHz = 0; static uint32_t simMicT = 0;                   // the simulator's ears: a decaying string at simMicHz
+static int16_t (*simMicGen)(uint32_t idx24k) = nullptr;                   // optional custom 24 kHz fake mic source for tests
+static int16_t *simRecDst = nullptr;
+static uint32_t simRecCap = 0, simRecPos = 0, simRecPhase = 0;
+static bool simRecArmed = false;
+static float simRecLev = 0.0f;
 void micOn(bool) {} bool micSeen() { return true; }
 bool micLatest(int16_t *o, int n) { simMicT += 960; for (int i = 0; i < n; i++) { float t = (simMicT + i) / 12000.0f; o[i] = simMicHz > 0 ? (int16_t)(2500 * (sinf(6.28318f * simMicHz * t) * .6f + sinf(12.56637f * simMicHz * t) * .5f + sinf(18.8496f * simMicHz * t) * .3f)) : 0; } return true; }
+void micRecStart(int16_t *dst, uint32_t maxSamples) { simRecDst = dst; simRecCap = maxSamples; simRecPos = 0; simRecPhase = 0; simRecLev = 0.0f; simRecArmed = (dst != nullptr && maxSamples > 0); }
+uint32_t micRecStop() { simRecArmed = false; return simRecPos; }
+uint32_t micRecCount() { return simRecPos; }
+float micRecLevel() { return simRecLev; }
+static inline void simMicStep(int frames48k) {
+  if (!simRecArmed || !simRecDst) return;
+  int n24 = frames48k / 2;
+  int32_t pk = 0;
+  for (int i = 0; i < n24 && simRecPos < simRecCap; i++) {
+    int16_t s = 0;
+    if (simMicGen) {
+      s = simMicGen(simRecPhase);
+    } else if (simMicHz > 0.0f) {
+      float t = (float)simRecPhase / 24000.0f;
+      float w = 6.2831853f * simMicHz * t;
+      s = (int16_t)lroundf(4500.0f * (sinf(w) * 0.6f + sinf(w * 2.0f) * 0.3f + sinf(w * 3.0f) * 0.1f));
+    }
+    simRecDst[simRecPos++] = s;
+    simRecPhase++;
+    int32_t a = s < 0 ? -(int32_t)s : (int32_t)s;
+    if (a > pk) pk = a;
+  }
+  float lv = (float)pk / 16000.0f;
+  simRecLev = lv > 1.0f ? 1.0f : lv;
+  if (simRecPos >= simRecCap) simRecArmed = false;
+}
 
 #else // ESP32-S3 hardware
 
@@ -74,6 +105,12 @@ static bool curDimmed = false;
 // Audio state
 static i2s_chan_handle_t txHandle = nullptr, rxHandle = nullptr;
 static int16_t micRing[4096]; static volatile uint32_t micN = 0; static volatile bool micWant = false, micAlive = false;   // 12 kHz
+static portMUX_TYPE recMux = portMUX_INITIALIZER_UNLOCKED;
+static int16_t *recDst = nullptr;
+static volatile uint32_t recCap = 0, recPos = 0;
+static volatile bool recArmed = false;
+static volatile int32_t recPeak = 0;
+static int32_t recDc = 0;
 static gpio_drive_cap_t pdmDrive = GPIO_DRIVE_CAP_0;
 static char circuitVerdict[2][20] = { "N/A", "N/A" };
 static bool circuitOk = false;
@@ -188,9 +225,33 @@ static bool pdmCircuitCheck() {
   return good;
 }
 
-static void IRAM_ATTR micTake(const int32_t *w) {   // left slot (L/R to GND), 48 -> 12 kHz: two passes of averaging, then every 4th
+static void IRAM_ATTR micTake(const int32_t *w) {   // left slot (L/R to GND), 48 -> 12 kHz ring + optional 24 kHz averaged-pair capture into PSRAM
   static int32_t a1 = 0, a2 = 0, a3 = 0, dc = 0; static int k = 0; static int64_t sum = 0; int32_t any = 0;
   for (size_t i = 0; i < AUDIO_CHUNK; i++) { int32_t v = w[i * 2] >> 12; any |= w[i * 2]; sum += (v + a1 + a2 + a3) >> 2; a3 = a2; a2 = a1; a1 = v; if (++k == 4) { k = 0; int32_t y = (int32_t)(sum >> 2); sum = 0; dc += (y - dc) >> 9; y -= dc; y = y > 32767 ? 32767 : y < -32768 ? -32768 : y; micRing[micN & 4095] = (int16_t)y; micN = micN + 1; } }
+  if (recArmed) {
+    int16_t tmp[AUDIO_CHUNK / 2];
+    int32_t pk = 0;
+    for (size_t i = 0; i < AUDIO_CHUNK / 2; i++) {
+      int32_t v0 = w[i * 4] >> 12;
+      int32_t v1 = w[i * 4 + 2] >> 12;
+      int32_t avg = (v0 + v1) >> 1;
+      if (avg > 32767) avg = 32767; else if (avg < -32768) avg = -32768;
+      tmp[i] = (int16_t)avg;
+      recDc += (avg - recDc) >> 9;
+      int32_t a = avg - recDc; if (a < 0) a = -a;
+      if (a > pk) pk = a;
+    }
+    portENTER_CRITICAL(&recMux);
+    if (recArmed && recDst && recPos < recCap) {
+      uint32_t rem = recCap - recPos;
+      uint32_t n = rem < (AUDIO_CHUNK / 2) ? rem : (AUDIO_CHUNK / 2);
+      memcpy(recDst + recPos, tmp, n * sizeof(int16_t));
+      recPos = recPos + n;
+      if (recPos >= recCap) recArmed = false;
+    }
+    portEXIT_CRITICAL(&recMux);
+    recPeak = pk;
+  }
   if (any && any != -1) micAlive = true;
 }
 static void audioTask(void *) {
@@ -387,5 +448,22 @@ static inline bool hwMotorSeen() { return hw_detail::motorSeen; }
 void micOn(bool on) { hw_detail::micWant = on; }
 bool micSeen() { return hw_detail::micAlive; }
 bool micLatest(int16_t *o, int n) { using namespace hw_detail; uint32_t e = micN; if (n > 4000 || e < (uint32_t)n) return false; for (int i = 0; i < n; i++) o[i] = micRing[(e - n + i) & 4095]; return true; }
+void micRecStart(int16_t *dst, uint32_t maxSamples) {
+  using namespace hw_detail;
+  portENTER_CRITICAL(&recMux);
+  recDst = dst; recCap = maxSamples; recPos = 0; recPeak = 0; recDc = 0;
+  recArmed = (dst != nullptr && maxSamples > 0);
+  portEXIT_CRITICAL(&recMux);
+}
+uint32_t micRecStop() {
+  using namespace hw_detail;
+  portENTER_CRITICAL(&recMux);
+  recArmed = false;
+  uint32_t n = recPos;
+  portEXIT_CRITICAL(&recMux);
+  return n;
+}
+uint32_t micRecCount() { return hw_detail::recPos; }
+float micRecLevel() { float v = (float)hw_detail::recPeak / 16000.0f; return v > 1.0f ? 1.0f : v; }
 
 #endif // SIM_BUILD
