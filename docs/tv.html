@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>the tiny tv</title>
+<style>
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 4rem; }
+body { margin: 0; background: #14162b; color: #f4ecd8; font: 500 17px/1.5 ui-monospace, "Courier New", monospace; }
+.bars { height: 14px; background: linear-gradient(90deg, #f4ecd8 20%, #f2c14e 0 40%, #1fa7a0 0 60%, #6c4ab6 0 80%, #e4572e 0); }
+nav { position: sticky; top: 0; z-index: 2; background: #14162b; border-bottom: 2px solid #494e7a; display: flex; justify-content: center; gap: .35rem; padding: .45rem .5rem; }
+nav a { flex: 1; max-width: 5.5rem; min-height: 44px; display: grid; place-items: center; text-decoration: none; font-weight: 800; color: #14162b; background: var(--c); }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.1rem 4rem; }
+h1 { margin: 0 0 .4rem; font-size: clamp(2.2rem, 10vw, 3.8rem); line-height: 1.05; text-shadow: 3px 3px 0 #1fa7a0; }
+h2 { margin: 0 0 .5rem; font-size: 1.7rem; line-height: 1.15; } h2 i { font-style: normal; color: #5be37d; margin-right: .5rem; }
+h3 { margin: 1.3rem 0 .3rem; font-size: 1.05rem; color: #f2c14e; }
+p { margin: 0 0 .7rem; } ol, ul { margin: 0 0 .7rem; padding-left: 1.6rem; } li { margin: 0 0 .3rem; }
+b { color: #14162b; background: #f2c14e; padding: 0 .3em; }
+.card { background: #f4ecd8; color: #14162b; padding: 1.1rem 1.3rem; margin: 1.4rem 0; } .card h2 { font-size: 1.4rem; } .card a { color: inherit; }
+.warn { background: #e4572e; color: #14162b; } .warn b { background: #f4ecd8; }
+section { border-top: 6px solid var(--c); padding: 1.5rem 0; margin-top: 1.2rem; display: grid; grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.pics { display: grid; gap: .8rem; } img { width: 100%; height: auto; display: block; border: 2px solid #494e7a; image-rendering: pixelated; }
+.tv { max-width: 30rem; margin: 0 0 1rem; } .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; text-align: center; } .keys div { background: #14162b; color: #f4ecd8; padding: .5rem .2rem; font-weight: 800; } .keys span { display: block; font-weight: 500; font-size: .85rem; }
+.dial { margin: .5rem 0 0; background: #1fa7a0; text-align: center; padding: .5rem; font-weight: 800; }
+@media (max-width: 46rem) { section { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="bars"></div>
+<nav aria-label="channels"><a href="#c3" style="--c:#1fa7a0">3</a><a href="#c4" style="--c:#a98be8">4</a><a href="#c5" style="--c:#ff7d57">5</a><a href="#c6" style="--c:#f2c14e">6</a><a href="#c7" style="--c:#1fa7a0">7</a><a href="#c8" style="--c:#ff7d57">8</a><a href="#c9" style="--c:#f2c14e">9</a></nav>
+<main>
+<h1>the tiny tv</h1>
+<p>handmade. seven channels. almost everything on it is made by you, on it.</p>
+
+<div class="card"><h2>start here</h2>
+<ol><li>plug it in with the usb-c cable. any phone charger works. there's no battery, so it stays plugged in</li><li>it says hi, then shows a square code for the wifi. do it now (next box) or press the <b>left</b> button to skip</li><li>turn the dial to change the channel</li><li>press the <b>middle</b> button to go into one</li><li>press the <b>left</b> button to get back out</li></ol>
+<p>that's enough to start. try channel 4 first and make a star, because then your star turns up on the other channels.</p></div>
+
+<div class="card"><h2>the buttons</h2>
+<div class="tv"><div class="keys"><div>left<span>back</span></div><div>middle<span>ok, yes, do it</span></div><div>right<span>volume or menu</span></div></div><div class="dial">dial: move, scroll, choose</div></div>
+<p><b>the trick:</b> the three words along the top of the screen are the three buttons, in order. they change, so read them whenever you're lost. no word means that button does nothing right now.</p>
+<p>press once, don't hold. it isn't a touch screen. you never have to save, it does that when you leave. made a mistake? press right for the menu and pick undo.</p></div>
+
+<div class="card warn"><h2>one thing not to do</h2>
+<p>don't hold all three buttons down while you plug it in. that's the secret way to wipe it. if you ever see <b>erase everything?</b> press left. left means no.</p></div>
+
+<section id="wifi" style="--c:#f4ecd8"><div class="pics"><img src="img/tv-wifi.png" alt="the wifi setup screen with a square code" width="640" height="480"></div><div><h2>wifi</h2><p>you need a phone for one minute. wifi only sets the clock. everything else works without it.</p>
+<ol><li>point the phone's camera at the code on the tv and tap what pops up. the phone joins the tv's own little wifi</li><li>a page opens on the phone. if it doesn't, open the browser and type <b>4.3.2.1</b></li><li>pick your home wifi, type its password, press connect</li><li>the tv says connected and shows the time</li></ol>
+<p>phone complaining there's no internet? stay connected, that's expected. home wifi missing from the list? the tv can only see the 2.4 kind, not the 5 kind.</p>
+<p>skipped it? go to channel 8, press middle once, turn the dial to wifi, press middle on set up.</p></div></section>
+
+<section id="c3" style="--c:#1fa7a0"><div class="pics"><img src="img/tv-tonight.png" alt="channel 3 with the clock and host" width="640" height="480"><img src="img/tv-volume.png" alt="the volume screen" width="640" height="480" loading="lazy"></div><div><h2><i>3</i>tonight</h2><p>your clock, and somebody to keep you company. they wear pyjamas at night.</p>
+<h3>set an alarm</h3><ol><li>middle to go in</li><li>turn the dial to alarm, press middle</li><li>first it asks on or off. dial to on, press middle</li><li>then hour, minutes, am or pm. dial changes it, middle goes to the next one</li><li>the last middle press saves it</li></ol><p>when it rings: middle is five more minutes. left or right stops it.</p>
+<h3>also in here</h3><ul><li><b>say hi</b>: they talk back</li><li><b>lamp</b>: turns the tv into a night light</li><li><b>clock</b>: set it by hand if you skipped the wifi</li></ul>
+<h3>volume</h3><p>while you're flipping channels, press right, then turn the dial. 0 is silent. an alarm still rings at 0.</p></div></section>
+
+<section id="c4" style="--c:#a98be8"><div class="pics"><img src="img/tv-star.png" alt="the star maker" width="640" height="480" loading="lazy"><img src="img/tv-makeup.png" alt="makeup, close up" width="640" height="480" loading="lazy"></div><div><h2><i>4</i>star</h2><p>make a character. do this one first.</p>
+<ol><li>middle to go in</li><li>turn the dial to a part: eyes, brows, mouth, hair, outfit, extras, skin</li><li>middle to open it</li><li>turn the dial. you see it on the face straight away</li><li>middle keeps it. left puts the old one back</li></ol>
+<h3>makeup</h3><p>shadow, liner, blush, lip, gems, glitter and little drawings. pick the style, then the colour, then how strong.</p>
+<h3>make it yours</h3><ul><li><b>slots</b>: you can keep three stars. this is also where you give one a name and a voice</li><li><b>put on air</b>: in slots. that star now lives on channel 3</li><li><b>shuffle</b>: in the right button menu. a surprise</li></ul></div></section>
+
+<section id="c5" style="--c:#e4572e"><div class="pics"><img src="img/tv-stage.png" alt="the stage with the row of things to pick" width="640" height="480" loading="lazy"><img src="img/tv-perform.png" alt="performing a show" width="640" height="480" loading="lazy"><img src="img/tv-voice.png" alt="adding a voice" width="640" height="480" loading="lazy"></div><div><h2><i>5</i>show</h2><p>a puppet theatre. you move the puppets, it remembers. up to 30 seconds. this is the biggest channel, so go slowly the first time.</p>
+<h3>1. set the stage</h3><ol><li>middle to go in, then pick one of the four shows</li><li>a row of little pictures sits under the stage. the dial moves along it</li><li>pick <b>backdrop</b>: bedroom, rooftop, beach, forest, space, ocean and more</li><li>pick <b>cast 1</b>, then <b>who</b>: your star, or a cat, frog, ghost, dragon, robot...</li><li>still in cast 1, pick <b>trick</b>: jump, spin, wave, talk, vanish, grow, bow or flip</li></ol>
+<h3>2. perform</h3><ol><li>in cast 1, pick <b>perform</b>. it counts 3, 2, 1</li><li>turn the dial to walk left and right</li><li>middle does the trick</li><li>left stops. then choose watch, keep or again</li></ol>
+<h3>3. add more puppets</h3><p>do the same for cast 2, 3 and 4. the ones you already did play along while you move the new one.</p>
+<h3>4. add voices</h3><ol><li>pick the microphone</li><li>middle starts recording. talk close to the tv</li><li>middle stops. it plays in a loop so you can add more</li><li>left when you're done. that saves it</li></ol>
+<h3>5. showtime</h3><p>pick <b>title</b> to name it, then <b>play</b>. left stops it.</p></div></section>
+
+<section id="c6" style="--c:#f2c14e"><div class="pics"><img src="img/tv-salon.png" alt="the nail salon" width="640" height="480" loading="lazy"></div><div><h2><i>6</i>salon</h2><p>nails. twelve sets to fill.</p>
+<ol><li>middle to go in</li><li>the dial picks one nail, or <b>all 5</b></li><li>middle to paint it</li><li>choose shape, length, colour, finish, pattern or sticker</li><li>dial to look, middle to keep</li></ol>
+<h3>press right for the menu</h3><ul><li><b>wear set</b>: your star wears these nails on channel 3</li><li><b>lookbook</b>: all twelve sets. start a new one here</li><li><b>left hand / right hand</b>: swap the hand</li><li><b>rename</b>: give the set a name</li></ul></div></section>
+
+<section id="c7" style="--c:#1fa7a0"><div class="pics"><img src="img/tv-beads.png" alt="the bead pattern maker" width="640" height="480" loading="lazy"><img src="img/tv-word.png" alt="a word bracelet" width="640" height="480" loading="lazy"><img src="img/tv-makeit.png" alt="make it, one row at a time" width="640" height="480" loading="lazy"></div><div><h2><i>7</i>beads</h2><p>design a bracelet on the tv, then make the real one with real beads.</p>
+<h3>the quick way: write a word</h3><ol><li>middle to go in, right for the menu</li><li>pick <b>write a word</b></li><li>dial to a letter, middle to put it. pick ok when the word is done</li><li>choose the border: heart, star, wave, zigzag or plain</li></ol>
+<h3>bead by bead</h3><ul><li><b>dial</b>: move. turn it faster to jump further</li><li><b>middle</b>: put a bead and step to the next</li><li><b>menu, colour</b>: change the bead colour. there are 25</li><li><b>menu, mirror</b> or <b>repeat</b>: it copies for you, so you do half the work</li></ul>
+<h3>make the real one</h3><ul><li><b>menu, shopping list</b>: how many of each colour you need</li><li><b>menu, make it</b>: one row at a time. turn the dial when you finish a row. flip if you're working the other way</li></ul>
+<h3>try this</h3><p>menu, new, <b>from star</b>. it turns your star into a bead pattern.</p></div></section>
+
+<section id="c8" style="--c:#e4572e"><div class="pics"><img src="img/tv-guts.png" alt="the wires inside the tv" width="640" height="480" loading="lazy"></div><div><h2><i>8</i>guts</h2><p>what's inside. press a button and watch its real wire light up.</p>
+<ol><li>middle to go in. you start on the wires</li><li>middle again for the next page</li><li>after that the dial flips pages: sound, light, mic, memory, wifi</li></ol>
+<p>on the mic page, make a noise and watch the bar. on the light page, middle changes the colour. wifi setup lives here too.</p></div></section>
+
+<section id="c9" style="--c:#f2c14e"><div class="pics"><img src="img/tv-toons.png" alt="the cartoon list" width="640" height="480" loading="lazy"></div><div><h2><i>9</i>cartoons</h2><p>already loaded on the little card inside. no wifi needed.</p>
+<ol><li>middle to go in</li><li>dial through the list, middle to play</li></ol>
+<h3>while it's playing</h3><ul><li><b>dial</b>: volume</li><li><b>middle</b>: pause</li><li><b>right</b>: next cartoon</li><li><b>left</b>: back to the list</li></ul></div></section>
+
+<div class="card"><h2>if something's weird</h2>
+<ul><li><b>lost</b>: press left until you're back at the channels</li><li><b>no sound</b>: at the channels, press right, turn the dial up</li><li><b>it's playing your stuff by itself</b>: that's what it does when you leave it alone. touch any button</li><li><b>wrong time</b>: channel 8, wifi, set up. or set it by hand on channel 3</li><li><b>a channel says off air</b>: press middle to try again</li><li><b>frozen</b>: unplug it, count to five, plug it back in. what you made is still there. hands off the buttons while you do it</li><li><b>still weird</b>: text the person who made it</li></ul></div>
+</main>
+<div class="bars"></div>
+</body></html>
